@@ -70,18 +70,23 @@
           padding: 0rem; /* Medium padding for tablet */
         }
       }
-      /* Specific layout for Listening Test on larger screens */
+      /* Specific layout for Listening Test on larger screens - Smart 2-Column System */
       @media (min-width: 1024px) {
         /* lg breakpoint */
         .mock-test-layout.listening-layout {
-          grid-template-columns: 1fr 1fr; /* Empty left, content right for Jumpinto style */
+          display: block !important;
+          width: 100% !important;
           padding-bottom: 0;
-          gap: 0;
         }
         .mock-test-layout.listening-layout .main-test-content {
-          padding: 3rem 4rem 6rem 2rem;
-          max-width: 800px;
-          border-left: 1px solid transparent;
+          width: 100% !important;
+          max-width: 100% !important;
+          padding: 2rem 3.5rem 6rem 3.5rem !important;
+          border-left: none !important;
+        }
+        .mock-test-layout.listening-layout .questions-list {
+          display: block !important;
+          width: 100% !important;
         }
       }
 
@@ -89,10 +94,31 @@
       .mock-test-layout.listening-layout {
         font-family: "Inter", sans-serif;
         background: #ffffff;
+        width: 100%;
       }
       .mock-test-layout.listening-layout .main-test-content {
         background: #ffffff;
         color: #111827;
+      }
+      .mock-test-layout.listening-layout .qgroup-column {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+      }
+      .mock-test-layout.listening-layout .q-num-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        border: 1px solid #9ca3af;
+        border-radius: 9999px;
+        font-size: 13px;
+        font-weight: 600;
+        color: #374151;
+        margin-right: 0.5rem;
+        background-color: #f9fafb;
+        flex-shrink: 0;
       }
       .mock-test-layout.listening-layout h3 {
         font-size: 16px !important;
@@ -156,7 +182,7 @@
         margin: 1rem 0 !important;
       }
 
-      /* Jumpinto Bottom Bar Palette */
+      /* Jumpinto Bottom Bar Palette & IELTS Listening Two-Tier Bar */
       .jumpinto-bottom-bar {
         position: fixed;
         bottom: 0;
@@ -164,59 +190,318 @@
         right: 0;
         background: #ffffff;
         border-top: 1px solid #e5e7eb;
+        z-index: 1000;
+        font-family: "Inter", sans-serif;
+        box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.04);
+      }
+
+      /* Reading fallback style */
+      .jumpinto-bottom-bar.reading-bar {
         display: flex;
         align-items: center;
         padding: 0.5rem 1.5rem;
         gap: 0.35rem;
         overflow-x: auto;
-        z-index: 1000;
         height: 56px;
-        font-family: "Inter", sans-serif;
       }
-      .jumpinto-bottom-bar {
-        -ms-overflow-style: none; /* IE and Edge */
-        scrollbar-width: none; /* Firefox */
+
+      /* Listening specific two-tier bar */
+      .listening-bar-container {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        background: #ffffff;
       }
-      .jumpinto-bottom-bar::-webkit-scrollbar {
-        display: none; /* Chrome, Safari and Opera */
+
+      /* Clean self-clearing highlight flash */
+      @keyframes tempYellowFlash {
+        0% {
+          background-color: #fff9c4;
+        }
+        70% {
+          background-color: #fff9c4;
+        }
+        100% {
+          background-color: transparent;
+        }
       }
-      .jumpinto-part-label {
-        font-size: 12px;
-        color: #6b7280;
-        margin-right: 0.5rem;
-        margin-left: 1.5rem;
-        white-space: nowrap;
+      .question-scroll-highlight {
+        animation: tempYellowFlash 1.2s ease-out forwards !important;
       }
-      .jumpinto-part-label:first-child {
-        margin-left: 0;
+
+      /* Premium Listening Matching Sticky Box */
+      .listening-sticky-options {
+        position: sticky;
+        top: 0.5rem;
+        z-index: 20;
+        background: rgba(255, 255, 255, 0.96);
+        backdrop-filter: blur(8px);
+        border: 1px solid #cbd5e1;
+        border-radius: 12px;
+        padding: 1rem 1.25rem;
+        box-shadow: 0 4px 15px -3px rgba(15, 23, 42, 0.07);
+        margin-bottom: 1.5rem;
       }
+
+      /* Premium Pinned Sticky Map Card */
+      .listening-sticky-map {
+        position: sticky;
+        top: 0.5rem;
+        z-index: 20;
+        background: rgba(255, 255, 255, 0.98);
+        backdrop-filter: blur(10px);
+        border: 1px solid #cbd5e1;
+        border-radius: 14px;
+        padding: 0.75rem 1rem;
+        box-shadow: 0 4px 20px -3px rgba(15, 23, 42, 0.08);
+        margin-bottom: 1.5rem;
+        transition: all 0.2s ease;
+      }
+      .listening-sticky-map:hover {
+        box-shadow: 0 8px 25px -4px rgba(15, 23, 42, 0.12);
+      }
+      .listening-sticky-map img {
+        max-height: min(34vh, 290px) !important;
+        width: auto !important;
+        object-fit: contain !important;
+        border-radius: 8px;
+        display: block;
+        margin: 0 auto;
+        cursor: zoom-in;
+        transition: transform 0.2s ease;
+      }
+      .listening-sticky-map img:hover {
+        transform: scale(1.015);
+      }
+
+      /* Premium Flowchart Options Sticky Box */
+      .flowchart-sticky-options {
+        position: sticky;
+        top: 0.5rem;
+        z-index: 25;
+        background: rgba(255, 255, 255, 0.97);
+        backdrop-filter: blur(12px);
+        border: 1px solid #cbd5e1;
+        border-radius: 14px;
+        padding: 0.85rem 1.15rem;
+        box-shadow: 0 8px 22px -4px rgba(15, 23, 42, 0.09),
+          0 4px 8px -2px rgba(15, 23, 42, 0.04);
+        margin-bottom: 1.5rem;
+        transition: all 0.2s ease;
+      }
+      .flowchart-sticky-options:hover {
+        box-shadow: 0 12px 28px -4px rgba(15, 23, 42, 0.13);
+        border-color: #94a3b8;
+      }
+      .flowchart-option-chip {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 5px 9px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        transition: all 0.15s ease;
+      }
+      .flowchart-option-chip:hover {
+        background: #eff6ff;
+        border-color: #93c5fd;
+        transform: translateY(-1px);
+      }
+
+      /* Fullscreen Map Lightbox Modal */
+      #map-zoom-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.85);
+        backdrop-filter: blur(6px);
+        z-index: 9999;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 1.5rem;
+        cursor: zoom-out;
+      }
+      #map-zoom-overlay.active {
+        display: flex;
+        animation: fadeIn 0.2s ease-out forwards;
+      }
+      #map-zoom-overlay img {
+        max-width: 92vw;
+        max-height: 88vh;
+        object-fit: contain;
+        border-radius: 12px;
+        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+        background: #ffffff;
+        padding: 0.5rem;
+      }
+
+      /* Premium CBT Flag System */
+      .question-flag-btn {
+        background: none;
+        border: none;
+        cursor: pointer;
+        padding: 3px 6px;
+        border-radius: 4px;
+        color: #94a3b8;
+        transition: all 0.2s ease;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        vertical-align: middle;
+      }
+      .question-flag-btn:hover {
+        color: #d97706;
+        background-color: #fef3c7;
+      }
+      .question-flag-btn.is-flagged {
+        color: #f59e0b !important;
+        animation: flagPop 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      }
+      @keyframes flagPop {
+        0% {
+          transform: scale(0.7);
+        }
+        50% {
+          transform: scale(1.25);
+        }
+        100% {
+          transform: scale(1);
+        }
+      }
+
+      /* Authentic CBT Corner Dog-Ear Marker on Palette */
       .jumpinto-q-btn {
-        width: 32px;
-        height: 32px;
+        position: relative !important;
+        overflow: hidden !important;
+      }
+      .jumpinto-q-btn.flagged::after {
+        content: "" !important;
+        position: absolute !important;
+        top: 0 !important;
+        right: 0 !important;
+        width: 0 !important;
+        height: 0 !important;
+        border-style: solid !important;
+        border-width: 0 9px 9px 0 !important;
+        border-color: transparent #f59e0b transparent transparent !important;
+        z-index: 15 !important;
+      }
+
+      /* Unified full-width inner row removing excess side margins */
+      .listening-bar-row-inner {
+        width: 100%;
+        max-width: 100%;
+        margin: 0;
+        padding-left: 1rem;
+        padding-right: 1rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      /* Top status bar */
+      .listening-bar-top {
+        width: 100%;
+        border-bottom: 1px solid #f1f5f9;
+        background: #ffffff;
+      }
+      .listening-bar-top .listening-bar-row-inner {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        min-height: 44px;
+      }
+
+      /* Bottom navigation bar */
+      .listening-bar-bottom {
+        width: 100%;
+        background: #ffffff;
+      }
+      .listening-bar-bottom .listening-bar-row-inner {
+        padding-top: 6px;
+        padding-bottom: 8px;
+        gap: 0.5rem;
+      }
+
+      .listening-part-group {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        flex-shrink: 0;
+      }
+
+      .listening-part-badge {
+        font-size: 13px;
+        font-weight: 700;
+        padding: 3px 8px;
+        border-radius: 4px;
+        cursor: pointer;
+        transition: all 0.2s;
+        white-space: nowrap;
+        border: none;
+        background: none;
+        color: #4b5563;
+      }
+      .listening-part-badge:hover {
+        color: #000;
+      }
+      .listening-part-badge.active {
+        background-color: #e5e7eb;
+        color: #000;
+      }
+
+      /* Segmented connected button row */
+      .segmented-q-box {
+        display: inline-flex;
+        align-items: center;
+        border: 1px solid #d1d5db;
+        border-radius: 3px;
+        background: #ffffff;
+        overflow: hidden;
+      }
+
+      .jumpinto-q-btn {
+        width: clamp(20px, 1.85vw, 29px);
+        height: 30px;
         display: flex;
         align-items: center;
         justify-content: center;
-        border: 1px solid #e5e7eb;
-        border-radius: 2px;
-        font-size: 13px;
-        color: #374151;
-        background: #f9fafb;
+        border: none;
+        border-right: 1px solid #d1d5db;
+        font-size: clamp(11px, 0.9vw, 13px);
+        color: #111827;
+        background: #ffffff;
         cursor: pointer;
-        transition: all 0.2s;
-        flex-shrink: 0;
+        transition: all 0.15s ease;
+        padding: 0;
+      }
+      .jumpinto-q-btn:last-child {
+        border-right: none;
       }
       .jumpinto-q-btn:hover {
         background: #f3f4f6;
       }
+
+      /* Premium Answered State: Dark slate filled with white bold number */
       .jumpinto-q-btn.answered {
-        border-color: #111827;
-        background: #ffffff;
-        color: #111827;
+        background-color: #1e293b !important;
+        color: #ffffff !important;
+        font-weight: 700 !important;
       }
+
+      /* Current Question Indicator */
       .jumpinto-q-btn.current {
-        border-color: #111827;
-        font-weight: bold;
-        box-shadow: 0 0 0 1px #111827;
+        box-shadow: inset 0 0 0 2px #2563eb !important;
+        font-weight: 800 !important;
+        background-color: #eff6ff !important;
+        color: #1d4ed8 !important;
+        z-index: 5;
+      }
+
+      .jumpinto-q-btn.answered.current {
+        background-color: #1e293b !important;
+        color: #ffffff !important;
+        box-shadow: inset 0 0 0 2px #3b82f6 !important;
       }
 
       /* Specific layout for Reading Test on larger screens */
@@ -734,13 +1019,14 @@
         box-shadow: none;
       }
 
-      /* Table specific styles */
+      /* Table specific styles - removes duplicate outer ghost border */
       .table-responsive-wrapper {
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
-        border-radius: 0.75rem; /* Rounded corners for the wrapper */
-        /* Removed shadow */
-        border: 1px solid #e0e0e0; /* Subtle border */
+        border: none !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        background: transparent !important;
       }
 
       .question-item .table-input {
@@ -1642,6 +1928,7 @@
       // Test state encapsulated in an object
       let testState = {
         userAnswers: {}, // { questionId: userAnswer } (e.g., "mcq1", "q26")
+        flaggedQuestions: {}, // { [questionNumber]: true }
         timerInterval: null,
         timeLeft: 0, // In seconds
         audioCurrentTime: 0, // New: Tracks audio time
@@ -1688,6 +1975,7 @@
         }
         const draft = {
           userAnswers: testState.userAnswers,
+          flaggedQuestions: testState.flaggedQuestions,
           timeLeft: testState.timeLeft,
           audioCurrentTime: testState.audioCurrentTime,
           currentSectionIndex: testState.currentSectionIndex,
@@ -2155,19 +2443,54 @@
         ) {
           var optionsList = question.options
             .map(function (opt) {
-              var textStr =
-                typeof opt === "object" ? opt.id + ". " + opt.text : opt;
+              var optId = "";
+              var optText = "";
+              if (typeof opt === "object") {
+                optId = opt.id;
+                optText = opt.text;
+              } else {
+                var cleanOpt = String(opt).replace(/^\((.)\)/, "$1.");
+                var splitIdx = cleanOpt.indexOf(".");
+                if (splitIdx > -1) {
+                  optId = cleanOpt.substring(0, splitIdx).trim();
+                  optText = cleanOpt.substring(splitIdx + 1).trim();
+                } else {
+                  optId = cleanOpt.charAt(0);
+                  optText = cleanOpt.substring(1).trim();
+                }
+              }
+
               return (
-                '<div class="text-[15px] sm:text-[16px] text-black mb-0.5">' +
-                textStr +
+                '<div class="flowchart-option-chip group">' +
+                '<span class="w-6 h-6 rounded-md bg-white group-hover:bg-blue-600 text-blue-700 group-hover:text-white font-extrabold text-[12px] flex items-center justify-center border border-slate-200 group-hover:border-blue-600 shadow-xs transition-colors">' +
+                optId +
+                "</span>" +
+                '<span class="text-slate-800 group-hover:text-blue-950 font-semibold text-[13px] tracking-tight leading-none">' +
+                optText +
+                "</span>" +
                 "</div>"
               );
             })
             .join("");
 
+          var optionsHeaderTitle =
+            question.optionsTitle || "Flowchart Options Bank";
+
           optionsHtml =
-            '<div class="border border-gray-800 px-6 py-4 mb-6 w-fit min-w-[200px] mx-auto bg-white">' +
+            '<div class="flowchart-sticky-options w-full max-w-[850px] mx-auto">' +
+            '<div class="flex items-center justify-between border-b border-slate-200 pb-2 mb-2.5">' +
+            '<h4 class="font-bold text-[14px] text-slate-900 tracking-tight flex items-center gap-2">' +
+            '<div class="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></div>' +
+            '<i class="fas fa-layer-group text-blue-600 text-xs"></i> ' +
+            optionsHeaderTitle +
+            "</h4>" +
+            '<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80 shadow-2xs">' +
+            '<i class="fas fa-thumbtack text-amber-500"></i> Options stay pinned during audio' +
+            "</span>" +
+            "</div>" +
+            '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">' +
             optionsList +
+            "</div>" +
             "</div>";
         }
 
@@ -2278,7 +2601,11 @@
                 step.questionNumber +
                 "</span>";
 
-              stepText = stepText.replace(/\[GAP\]/g, badge + inputElement);
+              var flagBtn = createFlagButtonHtml(step.questionNumber);
+              stepText = stepText.replace(
+                /\[GAP\]/g,
+                badge + inputElement + flagBtn,
+              );
             }
 
             var arrowHtml = "";
@@ -2521,37 +2848,52 @@
         );
         if (authButtonsContainer) {
           if (user) {
-            // User is signed in: Show profile dropdown
+            // Format Candidate Name
+            const rawName =
+              authAppState.userProfile?.name ||
+              (user.email ? user.email.split("@")[0] : "IELTS Candidate");
+            const candidateName =
+              rawName.charAt(0).toUpperCase() + rawName.slice(1);
+            const candidateInitial = candidateName.charAt(0).toUpperCase();
+
+            // User is signed in: Show official Candidate Badge and profile dropdown
             authButtonsContainer.innerHTML = `
-                        <div class="flex items-center gap-4">
+                        <div class="flex items-center gap-3">
                             <div class="relative">
-                                <button id="profile-icon-btn" class="flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-blue-600 text-white text-lg sm:text-xl font-bold shadow-md hover:bg-blue-700 transition-colors">
-                                    ${(
-                                      authAppState.userProfile?.name ||
-                                      user.email ||
-                                      user.uid
-                                    )
-                                      .charAt(0)
-                                      .toUpperCase()}
+                                <button id="profile-icon-btn" class="group flex items-center gap-2.5 pl-3 pr-1.5 py-1 rounded-full border border-slate-200 bg-slate-50/80 hover:bg-white hover:border-slate-300 hover:shadow-xs transition-all cursor-pointer select-none">
+                                    <div class="flex flex-col text-right hidden sm:flex">
+                                        <span class="text-[9px] uppercase tracking-widest font-extrabold text-blue-600 leading-none mb-1">Candidate</span>
+                                        <span class="text-xs sm:text-[13px] font-bold text-slate-800 tracking-tight leading-none truncate max-w-[140px]">${candidateName}</span>
+                                    </div>
+                                    <div class="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shadow-xs ring-2 ring-white flex-shrink-0">
+                                        ${candidateInitial}
+                                    </div>
+                                    <i class="fas fa-chevron-down text-[10px] text-slate-400 group-hover:text-slate-600 transition-transform mr-1 hidden sm:inline-block"></i>
                                 </button>
-                                <div id="profile-dropdown" class="absolute right-0 mt-2 w-48 bg-white rounded-lg shadow-xl py-2 z-[1050] hidden text-gray-800">
-                                    <div class="px-4 py-2 text-sm border-b border-gray-200">Hello, ${
-                                      authAppState.userProfile?.name ||
-                                      user.email ||
-                                      user.uid.substring(0, 8)
-                                    }</div>
-                                    <a href="dashboard" class="flex items-center gap-2 px-4 py-2 hover:bg-gray-100">
-                                        ${Icons.Dashboard.replace(
-                                          /stroke="currentColor"/g,
-                                          'stroke="gray"',
-                                        )} Dashboard
-                                    </a>
-                                    <button id="sign-out-dropdown-btn" class="flex items-center gap-2 w-full text-left px-4 py-2 text-red-600 hover:bg-red-100 rounded-b-lg">
-                                        ${Icons.SignOut.replace(
-                                          /stroke="currentColor"/g,
-                                          'stroke="red"',
-                                        )} Sign Out
-                                    </button>
+                                <div id="profile-dropdown" class="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-xl py-1.5 z-[1050] hidden text-gray-800 border border-slate-100 divide-y divide-slate-100">
+                                    <div class="px-4 py-2.5">
+                                        <p class="text-[9px] uppercase tracking-wider font-extrabold text-blue-600">Candidate Profile</p>
+                                        <p class="text-sm font-bold text-slate-900 truncate">${candidateName}</p>
+                                        <p class="text-xs text-slate-500 truncate">${
+                                          user.email || ""
+                                        }</p>
+                                    </div>
+                                    <div class="py-1">
+                                        <a href="dashboard" class="flex items-center gap-2.5 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 font-medium transition-colors">
+                                            ${Icons.Dashboard.replace(
+                                              /stroke="currentColor"/g,
+                                              'stroke="#475569"',
+                                            )} Dashboard
+                                        </a>
+                                    </div>
+                                    <div class="py-1">
+                                        <button id="sign-out-dropdown-btn" class="flex items-center gap-2.5 w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 font-semibold transition-colors cursor-pointer">
+                                            ${Icons.SignOut.replace(
+                                              /stroke="currentColor"/g,
+                                              'stroke="#dc2626"',
+                                            )} Sign Out
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -2629,6 +2971,134 @@
         if (percentage >= 10) return 1.0; // 4-5 correct
         return 0; // Less than 10% or 4 correct
       }
+
+      /**
+       * Opens an instant lightbox modal to inspect map details during listening.
+       */
+      function openListeningMapModal(el) {
+        let imgSrc = "";
+        if (el) {
+          const img =
+            el.tagName === "IMG"
+              ? el
+              : el
+                  .closest(
+                    ".listening-map-card, .map-image-container, .listening-sticky-map",
+                  )
+                  ?.querySelector("img");
+          if (img) imgSrc = img.src;
+        }
+        if (!imgSrc) return;
+
+        let overlay = document.getElementById("map-zoom-overlay");
+        if (!overlay) {
+          overlay = document.createElement("div");
+          overlay.id = "map-zoom-overlay";
+          overlay.onclick = () => overlay.classList.remove("active");
+          document.body.appendChild(overlay);
+        }
+        overlay.innerHTML = `
+          <div class="relative max-w-4xl" onclick="event.stopPropagation()">
+            <img src="${imgSrc}" alt="Map Enlarged" />
+            <button type="button" onclick="document.getElementById('map-zoom-overlay').classList.remove('active')" class="absolute top-2 right-2 w-8 h-8 rounded-full bg-slate-900/80 text-white flex items-center justify-center hover:bg-black transition-colors cursor-pointer" title="Close">
+              <i class="fas fa-times"></i>
+            </button>
+          </div>
+        `;
+        overlay.classList.add("active");
+      }
+      window.openListeningMapModal = openListeningMapModal;
+
+      /**
+       * Universal Flag Button HTML generator for every question type (Listening & Reading).
+       */
+      function createFlagButtonHtml(questionNum) {
+        if (
+          (currentModuleId !== "listening" && currentModuleId !== "reading") ||
+          !questionNum
+        )
+          return "";
+        const qNumStr = String(questionNum);
+        const flags = testState.flaggedQuestions || {};
+        let isFlagged = false;
+
+        if (qNumStr.includes("-")) {
+          const parts = qNumStr.split("-").map(Number);
+          isFlagged = Boolean(flags[parts[0]] || flags[parts[1]]);
+        } else {
+          isFlagged = Boolean(flags[parseInt(qNumStr)]);
+        }
+
+        const iconClass = isFlagged
+          ? "fas fa-flag text-xs text-amber-500"
+          : "far fa-flag text-xs text-slate-300";
+        const activeClass = isFlagged ? "is-flagged" : "";
+        return `<button type="button" class="question-flag-btn ${activeClass} ml-1.5 align-middle" data-question-num="${questionNum}" onclick="window.toggleQuestionFlag('${questionNum}')" title="Flag Question ${questionNum} for review"><i class="${iconClass}"></i></button>`;
+      }
+      window.createFlagButtonHtml = createFlagButtonHtml;
+
+      /**
+       * Toggles flag on any question number (handles both single numbers and ranges like 11-12).
+       */
+      function toggleQuestionFlag(questionNum) {
+        if (!questionNum) return;
+        const qStr = String(questionNum);
+        let nums = [];
+
+        if (qStr.includes("-")) {
+          const [start, end] = qStr.split("-").map(Number);
+          for (let i = start; i <= end; i++) nums.push(i);
+        } else {
+          nums.push(parseInt(qStr));
+        }
+
+        if (!testState.flaggedQuestions) {
+          testState.flaggedQuestions = {};
+        }
+
+        const allFlagged = nums.every((n) => testState.flaggedQuestions[n]);
+        nums.forEach((n) => {
+          if (allFlagged) {
+            delete testState.flaggedQuestions[n];
+          } else {
+            testState.flaggedQuestions[n] = true;
+          }
+        });
+
+        saveDraftState();
+        updateQuestionPalette();
+        updateQuestionFlagIcons();
+      }
+      window.toggleQuestionFlag = toggleQuestionFlag;
+
+      /**
+       * Synchronizes all flag icons in the test body.
+       */
+      function updateQuestionFlagIcons() {
+        const flags = testState.flaggedQuestions || {};
+        document.querySelectorAll(".question-flag-btn").forEach((btn) => {
+          const qNumStr = String(btn.dataset.questionNum);
+          let isFlagged = false;
+          if (qNumStr.includes("-")) {
+            const [start, end] = qNumStr.split("-").map(Number);
+            isFlagged = Boolean(flags[start] || flags[end]);
+          } else {
+            isFlagged = Boolean(flags[parseInt(qNumStr)]);
+          }
+
+          const icon = btn.querySelector("i");
+          if (isFlagged) {
+            btn.classList.add("is-flagged");
+            if (icon) icon.className = "fas fa-flag text-xs text-amber-500";
+            btn.title = `Question ${qNumStr} is flagged for review (Click to unflag)`;
+          } else {
+            btn.classList.remove("is-flagged");
+            if (icon) icon.className = "far fa-flag text-xs text-slate-300";
+            btn.title = `Flag Question ${qNumStr} for review`;
+          }
+        });
+      }
+      window.updateQuestionFlagIcons = updateQuestionFlagIcons;
 
       /**
        * Handles user answer input for text fields and select dropdowns.
@@ -2792,6 +3262,84 @@
           processButton(jumpintoButton);
         });
         highlightCurrentQuestionInPalette();
+
+        // Real-time counter, active Part/Passage indicator, and flag updates (Listening & Reading)
+        if (currentModuleId === "listening" || currentModuleId === "reading") {
+          const listeningCounter = document.getElementById(
+            "listening-answered-count",
+          );
+          if (listeningCounter) {
+            const count = Object.values(testState.userAnswers).filter((a) =>
+              Array.isArray(a)
+                ? a.length > 0
+                : Boolean(a) && String(a).trim() !== "",
+            ).length;
+            listeningCounter.textContent = `${count} / 40 answered`;
+          }
+
+          // Highlight the current active Part / Passage pill accurately by question number
+          const currentQNum = testState.currentQuestionIndex + 1;
+          let activePartNum = 1;
+
+          if (currentModuleId === "listening") {
+            if (currentQNum >= 31) activePartNum = 4;
+            else if (currentQNum >= 21) activePartNum = 3;
+            else if (currentQNum >= 11) activePartNum = 2;
+            else activePartNum = 1;
+          } else {
+            if (currentQNum >= 27) activePartNum = 3;
+            else if (currentQNum >= 14) activePartNum = 2;
+            else activePartNum = 1;
+          }
+
+          const labelPrefix =
+            currentModuleId === "reading" ? "Passage" : "Part";
+          document
+            .querySelectorAll(".listening-part-badge")
+            .forEach((badge) => {
+              if (
+                badge.textContent.trim() === `${labelPrefix} ${activePartNum}`
+              ) {
+                badge.classList.add("active");
+              } else {
+                badge.classList.remove("active");
+              }
+            });
+
+          // Reflect flag state on button keycaps in the bottom bar
+          const flags = testState.flaggedQuestions || {};
+          document
+            .querySelectorAll("#question-palette-jumpinto .jumpinto-q-btn")
+            .forEach((btn) => {
+              const palNum = parseInt(btn.dataset.paletteNumber);
+              if (flags[palNum]) {
+                btn.classList.add("flagged");
+              } else {
+                btn.classList.remove("flagged");
+              }
+            });
+
+          // Update the bottom bar Flag button for the currently active question
+          const currentQ = testState.currentQuestionIndex + 1;
+          const isFlagged = Boolean(flags[currentQ]);
+          const flagBtn = document.getElementById("listening-flag-btn");
+          const flagIcon = flagBtn ? flagBtn.querySelector("i") : null;
+          const flagText = document.getElementById("listening-flag-text");
+
+          if (flagText) {
+            flagText.textContent = isFlagged
+              ? "Flagged for review"
+              : "Flag for review";
+          }
+          if (flagIcon) {
+            flagIcon.className = isFlagged
+              ? "fas fa-flag text-[11px] text-amber-500"
+              : "far fa-flag text-[11px] text-slate-400";
+          }
+
+          // Sync all in-test flag buttons
+          updateQuestionFlagIcons();
+        }
       }
 
       /**
@@ -2949,12 +3497,19 @@
                 block: "center",
               });
 
-              scrollTarget.style.transition = "background-color 0.4s ease";
-              const originalBg = scrollTarget.style.backgroundColor;
-              scrollTarget.style.backgroundColor = "#fffbcc";
+              // Clear any lingering highlights and inline backgrounds first
+              document
+                .querySelectorAll(".question-scroll-highlight")
+                .forEach((el) => {
+                  el.classList.remove("question-scroll-highlight");
+                  el.style.removeProperty("background-color");
+                });
+
+              // Apply the animation class and cleanly remove it
+              scrollTarget.classList.add("question-scroll-highlight");
               setTimeout(() => {
-                scrollTarget.style.backgroundColor =
-                  originalBg || "transparent";
+                scrollTarget.classList.remove("question-scroll-highlight");
+                scrollTarget.style.removeProperty("background-color");
               }, 1200);
             }
           };
@@ -4641,12 +5196,7 @@
                         : ""
                     }
 
-               <!-- Left Blank Area (Only for Listening Jumpinto UI) -->
-                    ${
-                      currentModuleId === "listening"
-                        ? `<div class="hidden lg:block w-full h-full bg-white"></div>`
-                        : ""
-                    }
+              <!-- Left Blank Area removed for side-by-side content -->
 
                  <!-- Passage Content Area (Only for Reading) -->
                     <div class="passage-content-area custom-scrollbar pb-24" style="${
@@ -4692,7 +5242,7 @@
                         }
                     </div>
 
-                  <!-- Main Test Content Area (Questions/Writing Tasks) -->
+                <!-- Main Test Content Area (Questions/Writing Tasks) -->
                     <div class="main-test-content custom-scrollbar pb-24" style="${
                       (currentModuleId === "reading" &&
                         (isDesktop || isQuestionsActive)) ||
@@ -4702,20 +5252,38 @@
                         ? "display: block;"
                         : "display: none;"
                     }">
-                        <div class="flex items-center justify-between mb-6">
-                            <h2 class="text-3xl font-heading text-gray-800">${
-                              currentTest.title
-                            } - Section ${
-            testState.currentSectionIndex + 1
-          }</h2>
-                            <!-- Timer moved to sticky top bar for Reading/Writing -->
-                        </div>
+                        ${
+                          currentModuleId === "listening"
+                            ? ""
+                            : `
+                            <div class="flex items-center justify-between mb-6">
+                                <h2 class="text-3xl font-heading text-gray-800">${
+                                  currentTest.title
+                                } - Section ${
+                                testState.currentSectionIndex + 1
+                              }</h2>
+                            </div>
+                            `
+                        }
 
 <!-- Test Sections and Questions -->
                         <div id="test-questions-container">
                             ${
                               currentModuleId === "writing"
                                 ? renderWritingTask(currentSection)
+                                : currentModuleId === "listening"
+                                ? `<div class="question-section" id="section-${
+                                    currentSection.id
+                                  }">
+                                    ${
+                                      currentSection.image
+                                        ? `<div class="map-image-container"><img src="${currentSection.image}" alt="Test Section Image" class="rounded-lg"></div>`
+                                        : ""
+                                    }
+                                    <div class="questions-list">${renderListeningSectionContent(
+                                      currentSection,
+                                    )}</div>
+                                   </div>`
                                 : `<div class="question-section" id="section-${
                                     currentSection.id
                                   }">
@@ -4730,19 +5298,17 @@
                                     <div class="questions-list">${qGroupRenderer(
                                       currentSection,
                                     )}</div>
-                                </div>`
+                                   </div>`
                             }
                         </div>
 
-                     </div>
-
-                <!-- Persistent Bottom Navigation Bar -->
+             <!-- Persistent Bottom Navigation Bar -->
                     ${
                       currentModuleId === "listening" ||
                       currentModuleId === "reading"
                         ? `
-                    <div class="jumpinto-bottom-bar custom-scrollbar" id="question-palette-jumpinto">
-                        <!-- Populated by JS -->
+                    <div class="jumpinto-bottom-bar" id="question-palette-jumpinto">
+                        <!-- Populated dynamically by JS -->
                     </div>
                     `
                         : `
@@ -4877,7 +5443,7 @@
                 <div class="question-section" id="task-response-${task.id}">
                     <h3 class="text-2xl font-heading text-gray-700 mb-3">Your Response</h3>
                     <div class="question-item">
-                        
+
                         <textarea id="writing-response-${task.id}"
                                   class="w-full p-4 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-gray-700 resize-y custom-scrollbar"
                                   rows="15"
@@ -4899,93 +5465,106 @@
             `;
         }
 
-        // Helper function to render question groups (existing for Listening/Reading)
-        function qGroupRenderer(section) {
-          return section.questionGroups
-            .map((qGroup) => {
-              let questionsHtml = "";
-              if (qGroup.type === "matching") {
-                var optionsBoxTitle =
-                  qGroup.matchingOptions.title || "Problems";
-                var optionsListHtml = Object.entries(qGroup.matchingOptions)
-                  .filter(function (entry) {
-                    return entry[0] !== "title";
+        // Helper function to render a single question group
+        function renderSingleQGroup(qGroup) {
+          let questionsHtml = "";
+          if (qGroup.type === "matching") {
+            var optionsBoxTitle = qGroup.matchingOptions.title || "Options";
+            var optionsListHtml = Object.entries(qGroup.matchingOptions)
+              .filter(function (entry) {
+                return entry[0] !== "title";
+              })
+              .map(function (entry) {
+                return (
+                  '<div class="flex items-start gap-1.5 py-0.5">' +
+                  '<strong class="text-blue-700 font-bold min-w-[20px] text-left">' +
+                  entry[0] +
+                  ".</strong>" +
+                  '<span class="text-slate-800 text-[13px] leading-tight">' +
+                  entry[1] +
+                  "</span>" +
+                  "</div>"
+                );
+              })
+              .join("");
+
+            // Compact 2-column sticky options card that stays visible without scrolling
+            var optionsBoxHtml =
+              '<div class="listening-sticky-options">' +
+              '<div class="flex items-center justify-between border-b border-slate-200 pb-2 mb-2">' +
+              '<h4 class="font-bold text-[14px] text-slate-900 tracking-tight flex items-center gap-1.5">' +
+              '<i class="fas fa-list-ul text-blue-600 text-xs"></i> ' +
+              optionsBoxTitle +
+              "</h4>" +
+              '<span class="text-[11px] text-slate-400 font-medium hidden sm:inline">Options stay pinned during audio</span>' +
+              "</div>" +
+              '<div class="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-1">' +
+              optionsListHtml +
+              "</div>" +
+              "</div>";
+
+            var questionsListHtml = qGroup.matchingItems
+              .map(function (item) {
+                var questionId = "q" + item.number;
+                var selectedVal = testState.userAnswers[questionId] || "";
+                var optionsHtml = Object.keys(qGroup.matchingOptions)
+                  .filter(function (k) {
+                    return k !== "title";
                   })
-                  .map(function (entry) {
+                  .map(function (key) {
+                    var sel = selectedVal === key ? "selected" : "";
+                    var optText = qGroup.matchingOptions[key];
+                    var preview =
+                      optText.length > 36
+                        ? optText.substring(0, 36) + "..."
+                        : optText;
                     return (
-                      '<div class="text-[16px] text-gray-800 mb-1 leading-relaxed">' +
-                      entry[0] +
-                      ". " +
-                      entry[1] +
-                      "</div>"
+                      '<option value="' +
+                      key +
+                      '" ' +
+                      sel +
+                      ">" +
+                      key +
+                      " - " +
+                      preview +
+                      "</option>"
                     );
                   })
                   .join("");
 
-                var optionsBoxHtml =
-                  '<div class="border border-gray-600 p-6 mb-8 max-w-[500px] mx-auto bg-white mt-4">' +
-                  '<h4 class="font-bold text-center text-[18px] mb-4 text-black">' +
-                  optionsBoxTitle +
-                  "</h4>" +
-                  "<div>" +
-                  optionsListHtml +
-                  "</div>" +
-                  "</div>";
+                return (
+                  '<div class="flex items-center gap-4 mb-4" id="question-' +
+                  item.number +
+                  '">' +
+                  '<strong class="text-black text-[16px] w-[24px] text-right">' +
+                  item.number +
+                  "</strong>" +
+                  '<span class="text-[16px] text-black min-w-[150px] flex-1">' +
+                  item.text +
+                  "</span>" +
+                  '<select id="' +
+                  questionId +
+                  '" onchange="handleAnswerInput(\'' +
+                  questionId +
+                  '\', this.value)" class="border border-gray-300 rounded px-2 py-1.5 w-[65px] bg-white text-gray-700 focus:outline-none focus:border-black focus:ring-1 focus:ring-black appearance-none bg-no-repeat cursor-pointer" style="background-image: url(\'data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%22%20fill%3D%22none%22%20stroke%3D%22%23999%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E\'); background-position: right 6px center; background-size: 14px;">' +
+                  '<option value=""></option>' +
+                  optionsHtml +
+                  "</select>" +
+                  createFlagButtonHtml(item.number) +
+                  "</div>"
+                );
+              })
+              .join("");
 
-                var questionsListHtml = qGroup.matchingItems
-                  .map(function (item) {
-                    var questionId = "q" + item.number;
-                    var selectedVal = testState.userAnswers[questionId] || "";
-                    var optionsHtml = Object.keys(qGroup.matchingOptions)
-                      .filter(function (k) {
-                        return k !== "title";
-                      })
-                      .map(function (key) {
-                        var sel = selectedVal === key ? "selected" : "";
-                        return (
-                          '<option value="' +
-                          key +
-                          '" ' +
-                          sel +
-                          ">" +
-                          key +
-                          "</option>"
-                        );
-                      })
-                      .join("");
-
-                    return (
-                      '<div class="flex items-center gap-4 mb-4" id="question-' +
-                      item.number +
-                      '">' +
-                      '<strong class="text-black text-[16px] w-[24px] text-right">' +
-                      item.number +
-                      "</strong>" +
-                      '<span class="text-[16px] text-black min-w-[150px] flex-1">' +
-                      item.text +
-                      "</span>" +
-                      '<select id="' +
-                      questionId +
-                      '" onchange="handleAnswerInput(\'' +
-                      questionId +
-                      '\', this.value)" class="border border-gray-300 rounded px-2 py-1.5 w-[65px] bg-white text-gray-700 focus:outline-none focus:border-black focus:ring-1 focus:ring-black appearance-none bg-no-repeat cursor-pointer" style="background-image: url(\'data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%22%20fill%3D%22none%22%20stroke%3D%22%23999%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E\'); background-position: right 6px center; background-size: 14px;">' +
-                      '<option value=""></option>' +
-                      optionsHtml +
-                      "</select>" +
-                      "</div>"
-                    );
-                  })
-                  .join("");
-
-                questionsHtml =
-                  '<div class="w-full">' +
-                  optionsBoxHtml +
-                  '<div class="max-w-[500px] mx-auto flex flex-col justify-start">' +
-                  questionsListHtml +
-                  "</div></div>";
-              } else if (qGroup.type === "matching_headings") {
-                if (qGroup.questions && qGroup.questions.length > 0) {
-                  questionsHtml = `
+            questionsHtml =
+              '<div class="w-full">' +
+              optionsBoxHtml +
+              '<div class="max-w-[500px] mx-auto flex flex-col justify-start">' +
+              questionsListHtml +
+              "</div></div>";
+          } else if (qGroup.type === "matching_headings") {
+            if (qGroup.questions && qGroup.questions.length > 0) {
+              questionsHtml = `
                       <div class="question-item" id="question-${
                         qGroup.questions[0].questionNumber
                       }">
@@ -5008,16 +5587,19 @@
                             .map(
                               (question) => `
                               <div class="flex items-center justify-between py-3 border-b border-gray-200 last:border-0">
-                                  <label class="text-black flex gap-3 pr-4" for="q-${
+                                  <label class="text-black flex items-center gap-2 pr-4 flex-1" for="q-${
                                     question.id
                                   }">
                                       <strong class="text-gray-800">${
                                         question.questionNumber
-                                      }</strong> 
+                                      }</strong>
                                       <span class="text-[15px] leading-relaxed">${
                                         question.text ||
                                         `Paragraph ${question.paragraphId}`
                                       }</span>
+                                      ${createFlagButtonHtml(
+                                        question.questionNumber,
+                                      )}
                                   </label>
                                   <select id="q-${
                                     question.id
@@ -5048,25 +5630,25 @@
                           </div>
                       </div>
                   `;
-                }
-              } else if (qGroup.type === "which_paragraph_contains") {
-                const paragraphOptions = [
-                  "A",
-                  "B",
-                  "C",
-                  "D",
-                  "E",
-                  "F",
-                  "G",
-                  "H",
-                  "I",
-                  "J",
-                  "K",
-                  "L",
-                  "M",
-                ];
-                if (qGroup.questions && qGroup.questions.length > 0) {
-                  questionsHtml = `
+            }
+          } else if (qGroup.type === "which_paragraph_contains") {
+            const paragraphOptions = [
+              "A",
+              "B",
+              "C",
+              "D",
+              "E",
+              "F",
+              "G",
+              "H",
+              "I",
+              "J",
+              "K",
+              "L",
+              "M",
+            ];
+            if (qGroup.questions && qGroup.questions.length > 0) {
+              questionsHtml = `
                       <div class="question-item" id="question-${
                         qGroup.questions[0].questionNumber
                       }">
@@ -5075,15 +5657,18 @@
                             .map(
                               (question) => `
                               <div class="flex items-center justify-between py-3 border-b border-gray-200 last:border-0">
-                                  <label class="text-black flex gap-3 pr-4" for="q-${
+                                  <label class="text-black flex items-center gap-2 pr-4 flex-1" for="q-${
                                     question.id
                                   }">
                                       <strong class="text-gray-800">${
                                         question.questionNumber
-                                      }</strong> 
+                                      }</strong>
                                       <span class="text-[15px] leading-relaxed">${
                                         question.text
                                       }</span>
+                                      ${createFlagButtonHtml(
+                                        question.questionNumber,
+                                      )}
                                   </label>
                                   <select id="q-${
                                     question.id
@@ -5114,18 +5699,20 @@
                           </div>
                       </div>
                   `;
-                }
-              } else if (qGroup.type === "true_false_not_given") {
-                if (qGroup.questions && qGroup.questions.length > 0) {
-                  questionsHtml = qGroup.questions
-                    .map(
-                      (question) => `
+            }
+          } else if (qGroup.type === "true_false_not_given") {
+            if (qGroup.questions && qGroup.questions.length > 0) {
+              questionsHtml = qGroup.questions
+                .map(
+                  (question) => `
                       <div class="question-item" id="question-${
                         question.questionNumber
                       }">
-                          <p class="mb-2 text-black"><strong>${
-                            question.questionNumber
-                          }</strong> ${question.text}</p>
+                          <p class="mb-2 text-black flex items-center">
+                            <strong>${question.questionNumber}</strong>
+                            <span class="ml-2">${question.text}</span>
+                            ${createFlagButtonHtml(question.questionNumber)}
+                          </p>
                           <div class="flex flex-col gap-1 pl-4 mt-2 mb-6">
                               <label class="radio-option">
                                   <input type="radio" name="q-${
@@ -5178,20 +5765,22 @@
                           </div>
                       </div>
                   `,
-                    )
-                    .join("");
-                }
-              } else if (qGroup.type === "yes_no_not_given") {
-                if (qGroup.questions && qGroup.questions.length > 0) {
-                  questionsHtml = qGroup.questions
-                    .map(
-                      (question) => `
+                )
+                .join("");
+            }
+          } else if (qGroup.type === "yes_no_not_given") {
+            if (qGroup.questions && qGroup.questions.length > 0) {
+              questionsHtml = qGroup.questions
+                .map(
+                  (question) => `
                       <div class="question-item" id="question-${
                         question.questionNumber
                       }">
-                          <p class="mb-2 text-black"><strong>${
-                            question.questionNumber
-                          }</strong> ${question.text}</p>
+                          <p class="mb-2 text-black flex items-center">
+                            <strong>${question.questionNumber}</strong>
+                            <span class="ml-2">${question.text}</span>
+                            ${createFlagButtonHtml(question.questionNumber)}
+                          </p>
                           <div class="flex flex-col gap-1 pl-4 mt-2 mb-6">
                               <label class="radio-option">
                                   <input type="radio" name="q-${
@@ -5244,12 +5833,12 @@
                           </div>
                       </div>
                   `,
-                    )
-                    .join("");
-                }
-              } else if (qGroup.type === "matching_items") {
-                if (qGroup.questions && qGroup.questions.length > 0) {
-                  questionsHtml = `
+                )
+                .join("");
+            }
+          } else if (qGroup.type === "matching_items") {
+            if (qGroup.questions && qGroup.questions.length > 0) {
+              questionsHtml = `
                       <div class="question-item" id="question-${
                         qGroup.questions[0].questionNumber
                       }">
@@ -5272,15 +5861,18 @@
                             .map(
                               (question) => `
                               <div class="flex items-center justify-between py-3 border-b border-gray-200 last:border-0">
-                                  <label class="text-black flex gap-3 pr-4" for="q-${
+                                  <label class="text-black flex items-center gap-2 pr-4 flex-1" for="q-${
                                     question.id
                                   }">
                                       <strong class="text-gray-800">${
                                         question.questionNumber
-                                      }</strong> 
+                                      }</strong>
                                       <span class="text-[15px] leading-relaxed">${
                                         question.statement
                                       }</span>
+                                      ${createFlagButtonHtml(
+                                        question.questionNumber,
+                                      )}
                                   </label>
                                   <select id="q-${
                                     question.id
@@ -5311,10 +5903,10 @@
                           </div>
                       </div>
                   `;
-                }
-              } else if (qGroup.type === "matching_sentence_endings") {
-                if (qGroup.questions && qGroup.questions.length > 0) {
-                  questionsHtml = `
+            }
+          } else if (qGroup.type === "matching_sentence_endings") {
+            if (qGroup.questions && qGroup.questions.length > 0) {
+              questionsHtml = `
                       <div class="question-item" id="question-${
                         qGroup.questions[0].questionNumber
                       }">
@@ -5337,15 +5929,18 @@
                             .map(
                               (question) => `
                               <div class="flex items-center justify-between py-3 border-b border-gray-200 last:border-0">
-                                  <label class="text-black flex gap-3 pr-4" for="q-${
+                                  <label class="text-black flex items-center gap-2 pr-4 flex-1" for="q-${
                                     question.id
                                   }">
                                       <strong class="text-gray-800">${
                                         question.questionNumber
-                                      }</strong> 
+                                      }</strong>
                                       <span class="text-[15px] leading-relaxed">${
                                         question.statement
                                       }</span>
+                                      ${createFlagButtonHtml(
+                                        question.questionNumber,
+                                      )}
                                   </label>
                                   <select id="q-${
                                     question.id
@@ -5376,17 +5971,19 @@
                           </div>
                       </div>
                   `;
-                }
-              } else if (qGroup.type === "multiple_choice_multiple_answers") {
-                if (qGroup.questions && qGroup.questions.length > 0) {
-                  const question = qGroup.questions[0];
-                  questionsHtml = `
+            }
+          } else if (qGroup.type === "multiple_choice_multiple_answers") {
+            if (qGroup.questions && qGroup.questions.length > 0) {
+              const question = qGroup.questions[0];
+              questionsHtml = `
                       <div class="question-item" id="question-${
                         question.questionNumber
                       }">
-                          <p class="mb-3 text-black"><strong>${
-                            question.questionNumber
-                          }</strong> ${question.text}</p>
+                          <p class="mb-3 text-black flex items-center">
+                            <strong>${question.questionNumber}</strong>
+                            <span class="ml-2">${question.text}</span>
+                            ${createFlagButtonHtml(question.questionNumber)}
+                          </p>
                           <div class="flex flex-col gap-1 pl-4 mt-2 mb-6">
                               ${qGroup.options
                                 .map(
@@ -5419,21 +6016,28 @@
                           </div>
                       </div>
                   `;
-                }
-              } else {
-                // Existing rendering for other question types (mcq, fill_in_the_blank, table_fill_in_the_blank)
-                if (qGroup.questions && qGroup.questions.length > 0) {
-                  questionsHtml = qGroup.questions
-                    .map((question) => {
-                      let questionHtml = "";
-                      if (question.type === "mcq") {
-                        questionHtml = `
+            }
+          } else {
+            // Existing rendering for other question types (mcq, fill_in_the_blank, table_fill_in_the_blank)
+            if (qGroup.questions && qGroup.questions.length > 0) {
+              questionsHtml = qGroup.questions
+                .map((question) => {
+                  let questionHtml = "";
+                  const qNumVal = question.questionNumber;
+                  const itemFlagBtn = createFlagButtonHtml(qNumVal);
+
+                  if (question.type === "mcq") {
+                    questionHtml = `
                                 <div class="question-item" id="question-${
                                   question.questionNumber
                                 }">
-                                    <p class="mb-2 text-black"><strong>${
-                                      question.questionNumber
-                                    }</strong> ${question.text}</p>
+                                    <p class="mb-2 text-black flex items-center">
+                                      <strong>${
+                                        question.questionNumber
+                                      }</strong>
+                                      <span class="ml-2">${question.text}</span>
+                                      ${itemFlagBtn}
+                                    </p>
                                     <div class="flex flex-col gap-1 pl-4 mt-2 mb-6">
                                     ${question.options
                                       .map(
@@ -5460,72 +6064,62 @@
                                     </div>
                                 </div>
                             `;
-                      } else if (question.type === "map_labeling") {
-                        var questionId = question.id;
-                        var selectedVal =
-                          testState.userAnswers[questionId] || "";
-                        var letters = [
-                          "A",
-                          "B",
-                          "C",
-                          "D",
-                          "E",
-                          "F",
-                          "G",
-                          "H",
-                          "I",
-                        ]; // Standard A-I from reference
-                        var selectOptions = letters
-                          .map(function (letter) {
-                            var sel = selectedVal === letter ? "selected" : "";
-                            return (
-                              '<option value="' +
-                              letter +
-                              '" ' +
-                              sel +
-                              ">" +
-                              letter +
-                              "</option>"
-                            );
-                          })
-                          .join("");
+                  } else if (question.type === "map_labeling") {
+                    var questionId = question.id;
+                    var selectedVal = testState.userAnswers[questionId] || "";
+                    var letters = ["A", "B", "C", "D", "E", "F", "G", "H", "I"];
+                    var selectOptions = letters
+                      .map(function (letter) {
+                        var sel = selectedVal === letter ? "selected" : "";
+                        return (
+                          '<option value="' +
+                          letter +
+                          '" ' +
+                          sel +
+                          ">" +
+                          letter +
+                          "</option>"
+                        );
+                      })
+                      .join("");
 
-                        questionHtml =
-                          '<div class="flex items-center gap-4 mb-4" id="question-' +
-                          question.questionNumber +
-                          '">' +
-                          '<strong class="text-black text-[16px] w-[24px] text-right">' +
-                          question.questionNumber +
-                          "</strong>" +
-                          '<span class="text-[16px] text-black w-[200px]">' +
-                          question.text +
-                          "</span>" +
-                          '<select id="q-' +
-                          questionId +
-                          '" onchange="handleAnswerInput(\'' +
-                          questionId +
-                          '\', this.value)" class="border border-gray-300 rounded px-2 py-1.5 w-[65px] bg-white text-gray-700 focus:outline-none focus:border-black focus:ring-1 focus:ring-black appearance-none bg-no-repeat cursor-pointer" style="background-image: url(\'data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%22%20fill%3D%22none%22%20stroke%3D%22%23999%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E\'); background-position: right 6px center; background-size: 14px;">' +
-                          '<option value=""></option>' +
-                          selectOptions +
-                          "</select>" +
-                          "</div>";
-                      } else if (
-                        question.type === "fill_in_the_blank" ||
-                        question.type === "fill_in_the_blank_passage" ||
-                        question.type === "summary_completion"
-                      ) {
-                        const inputClass =
-                          question.inputPlacement === "newline"
-                            ? "block-input"
-                            : "inline-input";
-                        const inputField = `<input type="text" id="q-${
-                          question.id
-                        }" name="gap_${Math.random()
-                          .toString(36)
-                          .substring(
-                            2,
-                            10,
-                          )}" placeholder="" autocomplete="off" spellcheck="false" data-lpignore="true"
+                    questionHtml =
+                      '<div class="flex items-center gap-3 mb-4" id="question-' +
+                      question.questionNumber +
+                      '">' +
+                      '<span class="q-num-badge">' +
+                      question.questionNumber +
+                      "</span>" +
+                      '<span class="text-[15px] text-black min-w-[140px]">' +
+                      question.text +
+                      "</span>" +
+                      '<select id="q-' +
+                      questionId +
+                      '" onchange="handleAnswerInput(\'' +
+                      questionId +
+                      '\', this.value)" class="border border-gray-300 rounded px-2 py-1.5 w-[65px] bg-white text-gray-700 focus:outline-none focus:border-black focus:ring-1 focus:ring-black appearance-none bg-no-repeat cursor-pointer" style="background-image: url(\'data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%22%20fill%3D%22none%22%20stroke%3D%22%23999%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E\'); background-position: right 6px center; background-size: 14px;">' +
+                      '<option value=""></option>' +
+                      selectOptions +
+                      "</select>" +
+                      itemFlagBtn +
+                      "</div>";
+                  } else if (
+                    question.type === "fill_in_the_blank" ||
+                    question.type === "fill_in_the_blank_passage" ||
+                    question.type === "summary_completion"
+                  ) {
+                    const inputClass =
+                      question.inputPlacement === "newline"
+                        ? "block-input"
+                        : "inline-input";
+                    const inputField = `<input type="text" id="q-${
+                      question.id
+                    }" name="gap_${Math.random()
+                      .toString(36)
+                      .substring(
+                        2,
+                        10,
+                      )}" placeholder="" autocomplete="off" spellcheck="false" data-lpignore="true"
                                                            oninput="handleAnswerInput('${
                                                              question.id
                                                            }', this.value)"
@@ -5536,34 +6130,33 @@
                                                              ] || ""
                                                            }" class="${inputClass}">`;
 
-                        // Create circled number badge precisely like CBT IELTS
-                        const numberBadge = `<span class="mr-2 text-[12px] text-gray-700 font-bold bg-gray-100 border border-gray-300 rounded-full w-[24px] h-[24px] inline-flex items-center justify-center translate-y-[-1px] shadow-sm">${question.questionNumber}</span>`;
+                    const numberBadge = `<span class="mr-1 text-[12px] text-gray-700 font-bold bg-gray-100 border border-gray-300 rounded-full w-[24px] h-[24px] inline-flex items-center justify-center translate-y-[-1px] shadow-sm">${question.questionNumber}</span>`;
 
-                        const numberedInputField = `${numberBadge}${inputField}`;
+                    // Connect the flag button directly after the gap input
+                    const numberedInputField = `${numberBadge}${inputField}${itemFlagBtn}`;
 
-                        let questionTextContent = "";
-                        let inputElementHtml = "";
+                    let questionTextContent = "";
+                    let inputElementHtml = "";
 
-                        if (question.inputPlacement === "newline") {
-                          questionTextContent = question.text;
-                          inputElementHtml = numberedInputField;
-                        } else {
-                          // Detects either [GAP] or 3+ dots (.......) and perfectly injects the input field
-                          if (
-                            question.text.includes("[GAP]") ||
-                            /\.{3,}/.test(question.text)
-                          ) {
-                            questionTextContent = question.text.replace(
-                              /\[GAP\]|\.{3,}/g,
-                              numberedInputField,
-                            );
-                          } else {
-                            questionTextContent = `${question.text} ${numberedInputField}`;
-                          }
-                          inputElementHtml = "";
-                        }
+                    if (question.inputPlacement === "newline") {
+                      questionTextContent = question.text;
+                      inputElementHtml = numberedInputField;
+                    } else {
+                      if (
+                        question.text.includes("[GAP]") ||
+                        /\.{3,}/.test(question.text)
+                      ) {
+                        questionTextContent = question.text.replace(
+                          /\[GAP\]|\.{3,}/g,
+                          numberedInputField,
+                        );
+                      } else {
+                        questionTextContent = `${question.text} ${numberedInputField}`;
+                      }
+                      inputElementHtml = "";
+                    }
 
-                        questionHtml = `
+                    questionHtml = `
                                 <div class="question-item" id="question-${question.questionNumber}">
                                     <p class="inline-question-text">
                                         ${questionTextContent}
@@ -5571,14 +6164,33 @@
                                     ${inputElementHtml}
                                 </div>
                               `;
-                      } else if (question.type === "flow_chart") {
-                        questionHtml = renderFlowChartQuestion(question);
-                      } else if (question.type === "table_fill_in_the_blank") {
-                        if (
-                          question.tableData &&
-                          question.tableData.length > 0
-                        ) {
-                          questionHtml = `
+                  } else if (question.type === "flow_chart") {
+                    // Extract lettered options from instructions if question.options is missing
+                    if (!question.options || question.options.length === 0) {
+                      var combinedSource =
+                        (qGroup.instructions || "") +
+                        " " +
+                        (question.text || "") +
+                        " " +
+                        (question.title || "");
+                      var optionRegex = /(?:\(|<strong>\(?|<b>\(?)([A-J])(?:\)?<\/strong>|\)?<\/b>|\))\s*([A-Za-z0-9\s\/\-,']+?)(?=(?:\(|<strong>\(?|<b>\(?)[A-J](?:\)?<\/strong>|\)?<\/b>|\))|$|<|\n)/gi;
+                      var extracted = [];
+                      var m;
+                      while ((m = optionRegex.exec(combinedSource)) !== null) {
+                        var id = m[1].toUpperCase();
+                        var optVal = m[2].replace(/<\/?[^>]+(>|$)/g, "").trim();
+                        if (optVal && optVal.length < 50) {
+                          extracted.push({ id: id, text: optVal });
+                        }
+                      }
+                      if (extracted.length >= 3) {
+                        question.options = extracted;
+                      }
+                    }
+                    questionHtml = renderFlowChartQuestion(question);
+                  } else if (question.type === "table_fill_in_the_blank") {
+                    if (question.tableData && question.tableData.length > 0) {
+                      questionHtml = `
                                 <div class="question-item" id="question-${
                                   question.questionNumber
                                 }">
@@ -5605,42 +6217,54 @@
                                                         ${row
                                                           .map(
                                                             (cellContent) => {
-                                                              const inputPattern = /(\d+)\.\s*\[INPUT\]/;
                                                               let displayContent = cellContent;
-                                                              let inputId = "";
-                                                              const match = cellContent.match(
-                                                                inputPattern,
-                                                              );
+                                                              const inputPatternGlobal = /(?:(\d+)\.|\((\d+)\))\s*\[INPUT\]/g;
 
-                                                              if (match) {
-                                                                const qNum =
-                                                                  match[1];
-                                                                inputId = `q${qNum}`; // This is the ID used in userAnswers
-                                                                const inputFieldHtml = `<input type="text" id="${inputId}" name="gap_${Math.random()
-                                                                  .toString(36)
-                                                                  .substring(
-                                                                    2,
-                                                                    10,
-                                                                  )}" placeholder="Answer" autocomplete="off" spellcheck="false" data-lpignore="true"
-                                                                                                 oninput="handleAnswerInput('${inputId}', this.value)"
-                                                                                                 value="${
-                                                                                                   testState
-                                                                                                     .userAnswers[
-                                                                                                     inputId
-                                                                                                   ] ||
-                                                                                                   ""
-                                                                                                 }"
-                                                                                                 class="table-input">`;
+                                                              if (
+                                                                inputPatternGlobal.test(
+                                                                  cellContent,
+                                                                )
+                                                              ) {
                                                                 displayContent = cellContent.replace(
-                                                                  /\[INPUT\]/,
-                                                                  inputFieldHtml,
+                                                                  /(?:(\d+)\.|\((\d+)\))\s*\[INPUT\]/g,
+                                                                  (
+                                                                    fullMatch,
+                                                                    qNum1,
+                                                                    qNum2,
+                                                                  ) => {
+                                                                    const qNum =
+                                                                      qNum1 ||
+                                                                      qNum2;
+                                                                    const inputId = `q${qNum}`;
+                                                                    const tableFlag = createFlagButtonHtml(
+                                                                      qNum,
+                                                                    );
+                                                                    const numberBadge = `<span class="inline-flex items-center justify-center w-[24px] h-[24px] rounded-full border border-gray-300 bg-gray-100 text-[12px] text-gray-800 font-bold mr-1.5 flex-shrink-0 shadow-2xs">${qNum}</span>`;
+                                                                    return `<div class="inline-flex items-center w-full gap-1 my-1">${numberBadge}<input type="text" id="${inputId}" name="gap_${Math.random()
+                                                                      .toString(
+                                                                        36,
+                                                                      )
+                                                                      .substring(
+                                                                        2,
+                                                                        10,
+                                                                      )}" placeholder="Answer" autocomplete="off" spellcheck="false" data-lpignore="true"
+                                                                      oninput="handleAnswerInput('${inputId}', this.value)"
+                                                                      value="${
+                                                                        testState
+                                                                          .userAnswers[
+                                                                          inputId
+                                                                        ] || ""
+                                                                      }"
+                                                                      class="table-input">${tableFlag}</div>`;
+                                                                  },
                                                                 );
                                                               }
+
                                                               return `
                                                                 <td class="py-2 px-4 border border-gray-300">
                                                                     ${displayContent}
                                                                 </td>
-                                                            `;
+                                                              `;
                                                             },
                                                           )
                                                           .join("")}
@@ -5653,62 +6277,96 @@
                                     </div>
                                 </div>
                               `;
-                        }
-                      }
-                      return questionHtml;
-                    })
-                    .join("");
-                }
-              }
+                    }
+                  }
+                  return questionHtml;
+                })
+                .join("");
+            }
+          }
 
-              // --- START OF NEW MAP/DIAGRAM LAYOUT LOGIC ---
-              let finalInstructions = qGroup.instructions || "";
-              let mapImageHtml = "";
+          // --- START OF NEW MAP/DIAGRAM LAYOUT LOGIC ---
+          let finalInstructions = qGroup.instructions || "";
+          let mapImageHtml = "";
 
-              // 1. Detect and extract the map/image from the instructions
-              if (finalInstructions.includes("<img")) {
-                const imgMatch = finalInstructions.match(/<img[^>]+>/);
-                if (imgMatch) {
-                  mapImageHtml = imgMatch[0];
-                  // Remove the image from the instruction text so it doesn't show in the blue box
-                  finalInstructions = finalInstructions.replace(
-                    /<img[^>]+>/,
-                    "",
-                  );
-                }
-              }
+          // 1. Detect and extract the map/image from the instructions
+          if (finalInstructions.includes("<img")) {
+            const imgMatch = finalInstructions.match(/<img[^>]+>/);
+            if (imgMatch) {
+              mapImageHtml = imgMatch[0];
+              // Remove the image from the instruction text so it doesn't show in the blue box
+              finalInstructions = finalInstructions.replace(/<img[^>]+>/, "");
+            }
+          }
 
-              // 2. Build the blue instruction box (now without the image inside it)
-              let instructionsBlock = finalInstructions
-                ? `<div class="question-group-instructions mb-6 text-gray-600 font-inter">${finalInstructions}</div>`
-                : "";
+          // Remove raw unpinned options list from instructions if flowchart options were pinned
+          if (
+            qGroup.questions &&
+            qGroup.questions.some(function (q) {
+              return (
+                q.type === "flow_chart" && q.options && q.options.length > 0
+              );
+            })
+          ) {
+            finalInstructions = finalInstructions
+              .replace(
+                /(?:<p>|<div>|<br>|\n)?(?:\s*(?:\(|<strong>\(?|<b>\(?)[A-J](?:\)?<\/strong>|\)?<\/b>|\))\s*[^<\n]+)+(?:<\/p>|<\/div>)?/gi,
+                "",
+              )
+              .trim();
+          }
 
-              // 3. If a map was found, render the stacked layout (Map top, Questions bottom) to match Jumpinto style exactly
-              if (mapImageHtml) {
-                return (
-                  '<div class="w-full mb-4">' +
-                  instructionsBlock +
-                  '<div class="flex flex-col items-center mt-2 mb-6 w-full">' +
-                  '<div class="w-full max-w-[650px] border border-gray-300 rounded-sm p-2 bg-white flex justify-center [&>img]:max-w-full [&>img]:max-h-[380px] [&>img]:w-auto [&>img]:object-contain [&>img]:m-0">' +
-                  mapImageHtml +
-                  "</div>" +
-                  "</div>" +
-                  '<div class="max-w-[500px] w-full flex flex-col justify-start" style="margin-left: 0;">' +
-                  questionsHtml +
-                  "</div>" +
-                  "</div>"
-                );
-              }
+          // 2. Build the blue instruction box (now without raw options or images inside it)
+          let instructionsBlock = finalInstructions
+            ? `<div class="question-group-instructions mb-6 text-gray-600 font-inter">${finalInstructions}</div>`
+            : "";
 
-              // 4. Default layout for normal questions (No map)
-              let finalQuestionsHtml = questionsHtml;
+          // 3. If a map was found, render the pinned sticky layout (Map stays visible while answering questions)
+          if (mapImageHtml) {
+            // Attach zoom onclick to image if not already present
+            let interactiveMapHtml = mapImageHtml;
+            if (!interactiveMapHtml.includes("onclick=")) {
+              interactiveMapHtml = interactiveMapHtml.replace(
+                "<img",
+                '<img onclick="openListeningMapModal(this)" title="Click to enlarge map"',
+              );
+            }
 
-              // Wrap summary tasks with an exact replica border // Wrap summary tasks with an exact replica border layout
-              if (
-                qGroup.type === "summary_completion" ||
-                qGroup.type === "fill_in_the_blank_passage"
-              ) {
-                finalQuestionsHtml = `
+            return (
+              '<div class="w-full mb-6">' +
+              instructionsBlock +
+              '<div class="listening-sticky-map w-full max-w-[680px] mx-auto">' +
+              '<div class="flex items-center justify-between border-b border-slate-200 pb-2 mb-2.5">' +
+              '<h4 class="font-bold text-[14px] text-slate-900 tracking-tight flex items-center gap-1.5">' +
+              '<i class="fas fa-map-marked-alt text-blue-600 text-xs"></i> ' +
+              "Map / Diagram Reference" +
+              "</h4>" +
+              '<div class="flex items-center gap-2">' +
+              '<span class="text-[11px] text-slate-400 font-medium hidden sm:inline"><i class="fas fa-thumbtack text-amber-500 mr-1"></i>Map stays pinned during audio</span>' +
+              '<button type="button" onclick="openListeningMapModal(this)" class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors shadow-2xs cursor-pointer" title="Click to enlarge map">' +
+              '<i class="fas fa-search-plus text-blue-600"></i> Zoom' +
+              "</button>" +
+              "</div>" +
+              "</div>" +
+              '<div class="flex justify-center w-full overflow-hidden rounded-lg bg-white p-1 border border-slate-100">' +
+              interactiveMapHtml +
+              "</div>" +
+              "</div>" +
+              '<div class="max-w-[520px] w-full flex flex-col justify-start mx-auto mt-2">' +
+              questionsHtml +
+              "</div>" +
+              "</div>"
+            );
+          }
+
+          // 4. Default layout for normal questions (No map)
+          let finalQuestionsHtml = questionsHtml;
+
+          if (
+            qGroup.type === "summary_completion" ||
+            qGroup.type === "fill_in_the_blank_passage"
+          ) {
+            finalQuestionsHtml = `
                     <div class="border border-gray-400 p-6 mt-4 mb-6 rounded-sm bg-white shadow-sm summary-box">
                         ${
                           qGroup.title
@@ -5718,14 +6376,158 @@
                         ${questionsHtml}
                     </div>
                   `;
-              }
-              return `
-                  ${instructionsBlock}
-                  ${finalQuestionsHtml}
+          }
+
+          return `
+                  <div class="qgroup-column w-full flex flex-col mb-4">
+                      ${instructionsBlock}
+                      ${finalQuestionsHtml}
+                  </div>
               `;
-              // --- END OF NEW MAP/DIAGRAM LAYOUT LOGIC ---
-            })
-            .join("");
+          // --- END OF NEW MAP/DIAGRAM LAYOUT LOGIC ---
+        }
+
+        // Smart distribution of Listening question groups into Left and Right columns
+        function renderListeningSectionContent(section) {
+          const qGroups = (section.questionGroups || []).slice();
+          if (qGroups.length === 0) return "";
+
+          // Helper to extract question numbers and minimum question number for sorting
+          const getGroupMinQ = (qg) => {
+            let min = 999;
+            if (qg.questions) {
+              qg.questions.forEach((q) => {
+                if (q.questionNumber) {
+                  const num = parseInt(String(q.questionNumber).split("-")[0]);
+                  if (!isNaN(num) && num < min) min = num;
+                }
+                if (q.type === "flow_chart" && q.steps) {
+                  q.steps.forEach((st) => {
+                    const num = parseInt(st.questionNumber);
+                    if (!isNaN(num) && num < min) min = num;
+                  });
+                }
+                if (q.correctAnswer && typeof q.correctAnswer === "object") {
+                  Object.keys(q.correctAnswer).forEach((k) => {
+                    const m = k.match(/\d+/);
+                    if (m && parseInt(m[0]) < min) min = parseInt(m[0]);
+                  });
+                }
+              });
+            }
+            if (qg.matchingItems) {
+              qg.matchingItems.forEach((m) => {
+                const num = parseInt(m.number);
+                if (!isNaN(num) && num < min) min = num;
+              });
+            }
+            return min;
+          };
+
+          // Always sort groups chronologically so earlier questions are Left, later are Right
+          qGroups.sort((a, b) => getGroupMinQ(a) - getGroupMinQ(b));
+
+          // Count questions in each group to find the natural chronological midpoint
+          const countGroupQuestions = (qGroup) => {
+            let count = 0;
+            if (qGroup.questions) {
+              qGroup.questions.forEach((q) => {
+                if (q.questionNumber) {
+                  const str = String(q.questionNumber);
+                  if (str.includes("-")) {
+                    const parts = str.split("-").map(Number);
+                    if (
+                      parts.length === 2 &&
+                      !isNaN(parts[0]) &&
+                      !isNaN(parts[1])
+                    ) {
+                      count += parts[1] - parts[0] + 1;
+                    } else {
+                      count += 1;
+                    }
+                  } else {
+                    count += 1;
+                  }
+                } else if (q.steps) {
+                  count += q.steps.filter((s) => s.questionNumber).length;
+                } else if (
+                  q.correctAnswer &&
+                  typeof q.correctAnswer === "object" &&
+                  !Array.isArray(q.correctAnswer)
+                ) {
+                  count += Object.keys(q.correctAnswer).length;
+                } else {
+                  count += 1;
+                }
+              });
+            }
+            if (qGroup.matchingItems) {
+              count += qGroup.matchingItems.length;
+            }
+            return count || 1;
+          };
+
+          // If there is only 1 question group (e.g. single 10-question section)
+          if (qGroups.length === 1) {
+            return `<div class="w-full">${renderSingleQGroup(
+              qGroups[0],
+            )}</div>`;
+          }
+
+          // If there are exactly 2 question groups (e.g. Part 1: Q1-4 on Left, Q5-10 on Right)
+          if (qGroups.length === 2) {
+            return `
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-14 w-full items-start">
+                  <div class="flex flex-col gap-6 w-full">${renderSingleQGroup(
+                    qGroups[0],
+                  )}</div>
+                  <div class="flex flex-col gap-6 w-full">${renderSingleQGroup(
+                    qGroups[1],
+                  )}</div>
+              </div>
+            `;
+          }
+
+          // If there are 3 or more groups (e.g. Part 2: Q11-12, Q13-14, and Q15-20 with Map)
+          // Intelligently balance question counts so 11-14 stay together on Left, and 15-20 stay on Right
+          const counts = qGroups.map(countGroupQuestions);
+          const totalQuestionsCount = counts.reduce((a, b) => a + b, 0);
+          const halfTarget = totalQuestionsCount / 2;
+
+          let bestSplitIndex = 1;
+          let smallestDifference = Infinity;
+          let accumulatedCount = 0;
+
+          for (let i = 0; i < qGroups.length - 1; i++) {
+            accumulatedCount += counts[i];
+            const diff = Math.abs(accumulatedCount - halfTarget);
+            if (diff < smallestDifference) {
+              smallestDifference = diff;
+              bestSplitIndex = i + 1;
+            }
+          }
+
+          const leftColumnGroups = qGroups.slice(0, bestSplitIndex);
+          const rightColumnGroups = qGroups.slice(bestSplitIndex);
+
+          const leftColumnHtml = leftColumnGroups
+            .map(renderSingleQGroup)
+            .join('<div class="my-4 border-b border-gray-100"></div>');
+          const rightColumnHtml = rightColumnGroups
+            .map(renderSingleQGroup)
+            .join('<div class="my-4 border-b border-gray-100"></div>');
+
+          return `
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-14 w-full items-start">
+                <div class="flex flex-col gap-6 w-full">${leftColumnHtml}</div>
+                <div class="flex flex-col gap-6 w-full">${rightColumnHtml}</div>
+            </div>
+          `;
+        }
+
+        // Standard renderer for other modules (e.g. Reading)
+        function qGroupRenderer(section) {
+          return section.questionGroups.map(renderSingleQGroup).join("");
         }
 
         // Attach event listeners and start timer only if test is actively being taken
@@ -5915,46 +6717,176 @@
               "timer-display-desktop-sidebar",
             );
 
-            // Populate Jumpinto palette
+            // Populate Jumpinto palette (for both Listening and Reading)
             if (questionPaletteJumpinto) {
-              let jumpintoHtml = "";
-              let currentPart = 1;
-              const partLabel =
-                currentModuleId === "reading" ? "Passage" : "Part";
+              if (
+                currentModuleId === "listening" ||
+                currentModuleId === "reading"
+              ) {
+                const answeredTotal = Object.values(
+                  testState.userAnswers,
+                ).filter((a) =>
+                  Array.isArray(a)
+                    ? a.length > 0
+                    : Boolean(a) && String(a).trim() !== "",
+                ).length;
 
-              // Usually 40 questions in IELTS
-              for (let i = 1; i <= totalQuestions; i++) {
-                if (currentModuleId === "reading") {
-                  if (i === 1 || i === 14 || i === 27) {
-                    jumpintoHtml += `<span class="jumpinto-part-label">${partLabel} ${currentPart}</span>`;
-                    currentPart++;
-                  }
+                // Fixed official IELTS parts for Listening (eliminates Part 5 and missing flow chart questions)
+                let partsConfig = [];
+
+                if (currentModuleId === "listening") {
+                  partsConfig = [
+                    { part: 1, label: "Part 1", start: 1, end: 10 },
+                    { part: 2, label: "Part 2", start: 11, end: 20 },
+                    { part: 3, label: "Part 3", start: 21, end: 30 },
+                    { part: 4, label: "Part 4", start: 31, end: 40 },
+                  ];
                 } else {
-                  if (i === 1 || i === 11 || i === 21 || i === 31) {
-                    jumpintoHtml += `<span class="jumpinto-part-label">${partLabel} ${currentPart}</span>`;
-                    currentPart++;
-                  }
+                  // Reading Module: strictly 3 Passages with full flow-chart and table detection
+                  const readingSections = currentTest.sections.slice(0, 3);
+                  partsConfig = readingSections.map((sec, sIdx) => {
+                    let nums = [];
+                    if (sec.questionGroups) {
+                      sec.questionGroups.forEach((qGroup) => {
+                        if (qGroup.questions) {
+                          qGroup.questions.forEach((q) => {
+                            if (q.questionNumber) {
+                              const str = String(q.questionNumber);
+                              if (str.includes("-")) {
+                                const [start, end] = str.split("-").map(Number);
+                                for (let n = start; n <= end; n++) nums.push(n);
+                              } else {
+                                nums.push(Number(str));
+                              }
+                            }
+                            if (q.type === "flow_chart" && q.steps) {
+                              q.steps.forEach((step) => {
+                                if (step.questionNumber)
+                                  nums.push(Number(step.questionNumber));
+                              });
+                            }
+                            if (
+                              q.correctAnswer &&
+                              typeof q.correctAnswer === "object" &&
+                              !Array.isArray(q.correctAnswer)
+                            ) {
+                              Object.keys(q.correctAnswer).forEach((k) => {
+                                const m = k.match(/\d+/);
+                                if (m) nums.push(Number(m[0]));
+                              });
+                            }
+                          });
+                        }
+                        if (qGroup.matchingItems) {
+                          qGroup.matchingItems.forEach((item) => {
+                            if (item.number) nums.push(Number(item.number));
+                          });
+                        }
+                      });
+                    }
+                    nums = nums
+                      .filter((n) => !isNaN(n) && n > 0)
+                      .sort((a, b) => a - b);
+                    const defaultStarts = [1, 14, 27];
+                    const defaultEnds = [13, 26, 40];
+                    const start =
+                      nums.length > 0 ? nums[0] : defaultStarts[sIdx] || 1;
+                    const end =
+                      nums.length > 0
+                        ? nums[nums.length - 1]
+                        : defaultEnds[sIdx] || 40;
+                    return {
+                      part: sIdx + 1,
+                      label: `Passage ${sIdx + 1}`,
+                      start: start,
+                      end: end,
+                    };
+                  });
                 }
 
-                const item = questionPaletteItems.find(
-                  (q) => q.paletteNumber === i,
-                );
-                if (item) {
-                  jumpintoHtml += `<button class="jumpinto-q-btn unanswered" data-palette-number="${item.paletteNumber}">${item.paletteNumber}</button>`;
-                } else {
-                  jumpintoHtml += `<button class="jumpinto-q-btn unanswered" data-palette-number="${i}">${i}</button>`;
-                }
+                let partsHtml = partsConfig
+                  .map((cfg) => {
+                    const isActive =
+                      testState.currentSectionIndex + 1 === cfg.part;
+                    let qButtonsHtml = "";
+                    for (let i = cfg.start; i <= cfg.end; i++) {
+                      const item = questionPaletteItems.find(
+                        (q) => q.paletteNumber === i,
+                      );
+                      const palNum = item ? item.paletteNumber : i;
+                      qButtonsHtml += `<button type="button" class="jumpinto-q-btn unanswered" data-palette-number="${palNum}">${palNum}</button>`;
+                    }
+
+                    return `
+                    <div class="listening-part-group">
+                      <button type="button" class="listening-part-badge ${
+                        isActive ? "active" : ""
+                      }" data-target-q="${cfg.start}">
+                        ${cfg.label}
+                      </button>
+                      <div class="segmented-q-box">
+                        ${qButtonsHtml}
+                      </div>
+                    </div>
+                  `;
+                  })
+                  .join("");
+
+                questionPaletteJumpinto.innerHTML = `
+                  <div class="listening-bar-container">
+                   <div class="listening-bar-top">
+                      <div class="listening-bar-row-inner">
+                        <div class="flex items-center gap-3">
+                          <div class="inline-flex items-center gap-2 px-3 py-1 bg-slate-100 rounded-full text-xs font-semibold text-slate-700 border border-slate-200/80 shadow-2xs">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                            <span id="listening-answered-count">${answeredTotal} / 40 answered</span>
+                          </div>
+                          <span class="text-slate-300">·</span>
+                          <button type="button" id="listening-flag-btn" class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer select-none">
+                            <i class="fas fa-flag text-[11px] text-amber-500"></i>
+                            <span id="listening-flag-text">Flag for review</span>
+                          </button>
+                        </div>
+                        <button type="button" id="listening-finish-btn" class="inline-flex items-center gap-2 px-4 py-1.5 bg-gradient-to-r from-[#005a9c] to-[#0a66c2] hover:from-[#004780] hover:to-[#08529e] active:scale-95 text-white text-xs sm:text-[13px] font-bold rounded-lg shadow-sm hover:shadow-md transition-all cursor-pointer">
+                          <span>Finish section</span>
+                          <i class="fas fa-check-circle text-[11px] opacity-80"></i>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="listening-bar-bottom">
+                      <div class="listening-bar-row-inner">
+                        ${partsHtml}
+                      </div>
+                    </div>
+                  </div>
+                `;
+
+                questionPaletteJumpinto.onclick = (event) => {
+                  const qBtn = event.target.closest(".jumpinto-q-btn");
+                  if (qBtn) {
+                    scrollToQuestion(parseInt(qBtn.dataset.paletteNumber));
+                    return;
+                  }
+                  const partBtn = event.target.closest(".listening-part-badge");
+                  if (partBtn && partBtn.dataset.targetQ) {
+                    scrollToQuestion(parseInt(partBtn.dataset.targetQ));
+                    return;
+                  }
+                  // Interactive Flag for review button
+                  const flagBtn = event.target.closest("#listening-flag-btn");
+                  if (flagBtn) {
+                    const currentQ = testState.currentQuestionIndex + 1;
+                    toggleQuestionFlag(currentQ);
+                    return;
+                  }
+                  if (event.target.closest("#listening-finish-btn")) {
+                    const headerBtn = document.getElementById(
+                      "header-submit-btn",
+                    );
+                    if (headerBtn) headerBtn.click();
+                  }
+                };
               }
-              questionPaletteJumpinto.innerHTML = jumpintoHtml;
-
-              questionPaletteJumpinto.addEventListener("click", (event) => {
-                if (event.target.classList.contains("jumpinto-q-btn")) {
-                  const paletteNum = parseInt(
-                    event.target.dataset.paletteNumber,
-                  );
-                  scrollToQuestion(paletteNum);
-                }
-              });
             }
 
             // Update sidebar timer display
@@ -6177,6 +7109,121 @@
         }
       }
 
+      /**
+       * Normalizes listening tests into the 4 official IELTS Parts (10 questions each)
+       * Automatically relocates misplaced question groups (e.g. Q27-30 into Part 3).
+       */
+      function normalizeListeningSections(test) {
+        if (!test || !test.sections || test.moduleId !== "listening") return;
+
+        const getQNumsFromGroup = (qg) => {
+          let nums = [];
+          if (qg.questions) {
+            qg.questions.forEach((q) => {
+              if (q.questionNumber) {
+                const s = String(q.questionNumber);
+                if (s.includes("-")) {
+                  const [start, end] = s.split("-").map(Number);
+                  for (let n = start; n <= end; n++) nums.push(n);
+                } else {
+                  nums.push(Number(s));
+                }
+              }
+              if (q.type === "flow_chart" && q.steps) {
+                q.steps.forEach((st) => {
+                  if (st.questionNumber) nums.push(Number(st.questionNumber));
+                });
+              }
+              if (
+                q.correctAnswer &&
+                typeof q.correctAnswer === "object" &&
+                !Array.isArray(q.correctAnswer)
+              ) {
+                Object.keys(q.correctAnswer).forEach((k) => {
+                  const m = k.match(/\d+/);
+                  if (m) nums.push(Number(m[0]));
+                });
+              }
+            });
+          }
+          if (qg.matchingItems) {
+            qg.matchingItems.forEach((m) => {
+              if (m.number) nums.push(Number(m.number));
+            });
+          }
+          if (
+            qg.type === "table_fill_in_the_blank" &&
+            qg.questions &&
+            qg.questions[0] &&
+            qg.questions[0].correctAnswer
+          ) {
+            Object.keys(qg.questions[0].correctAnswer).forEach((k) => {
+              const m = k.match(/\d+/);
+              if (m) nums.push(Number(m[0]));
+            });
+          }
+          return Array.from(
+            new Set(nums.filter((n) => !isNaN(n) && n > 0)),
+          ).sort((a, b) => a - b);
+        };
+
+        // 1. Collect and deduplicate all question groups across all raw sections
+        let allGroups = [];
+        const seenSignatures = new Set();
+
+        test.sections.forEach((sec) => {
+          (sec.questionGroups || []).forEach((qg) => {
+            const qNums = getQNumsFromGroup(qg);
+            if (qNums.length === 0) return;
+
+            // Deduplicate identical question groups
+            const sig = qNums.join(",");
+            if (!seenSignatures.has(sig)) {
+              seenSignatures.add(sig);
+              allGroups.push({
+                group: qg,
+                minQ: qNums[0],
+                maxQ: qNums[qNums.length - 1],
+              });
+            }
+          });
+        });
+
+        // Sort all question groups chronologically by question number
+        allGroups.sort((a, b) => a.minQ - b.minQ);
+
+        // 2. Distribute question groups strictly to their official IELTS Listening Parts:
+        // Part 1: Q1 to 10
+        // Part 2: Q11 to 20
+        // Part 3: Q21 to 30  (Q27-30 is placed here!)
+        // Part 4: Q31 to 40  (Q31-35 and Q36-40 are placed here!)
+        const partBuckets = [[], [], [], []];
+
+        allGroups.forEach((item) => {
+          let pIdx = 0;
+          if (item.minQ >= 31) pIdx = 3;
+          else if (item.minQ >= 21) pIdx = 2;
+          else if (item.minQ >= 11) pIdx = 1;
+          else pIdx = 0;
+
+          partBuckets[pIdx].push(item.group);
+        });
+
+        // 3. Rebuild exactly 4 clean IELTS Listening sections
+        const cleanSections = [];
+        for (let p = 0; p < 4; p++) {
+          const originalSec = test.sections[p] || {};
+          cleanSections.push({
+            ...originalSec,
+            id: `section_${p + 1}`,
+            title: `Part ${p + 1}`,
+            questionGroups: partBuckets[p],
+          });
+        }
+
+        test.sections = cleanSections;
+      }
+
       // Expose functions to global scope for oninput/onchange attributes
       window.handleAnswerInput = handleAnswerInput;
       window.handleMatchingAnswer = handleMatchingAnswer;
@@ -6189,16 +7236,16 @@
         const highlighterStyles = `
             .highlighted-text { background-color: #fffb8f; border-radius: 3px; padding: 1px 0; }
             .note-text { background-color: #a7e1ff; border-radius: 3px; padding: 1px 0; cursor: pointer; border-bottom: 2px dotted #005a8d; }
-            #selection-popover { 
-                position: absolute; 
-                background-color: #333; 
-                color: white; 
-                padding: 5px 10px; 
-                border-radius: 8px; 
-                box-shadow: 0 4px 8px rgba(0,0,0,0.2); 
-                z-index: 1000; 
-                display: flex; 
-                gap: 10px; 
+            #selection-popover {
+                position: absolute;
+                background-color: #333;
+                color: white;
+                padding: 5px 10px;
+                border-radius: 8px;
+                box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+                z-index: 1000;
+                display: flex;
+                gap: 10px;
                 transition: opacity 0.1s ease-in-out;
                 opacity: 0;
                 visibility: hidden;
@@ -6326,6 +7373,11 @@
               );
 
               if (currentTest) {
+                // Deduplicate and sanitize sections to fix redundant draft sections
+                if (currentModuleId === "listening") {
+                  normalizeListeningSections(currentTest);
+                }
+
                 // Determine if the test is premium
                 const moduleTests = allMockTests.filter(
                   (t) => t.moduleId === currentModuleId,
@@ -6936,6 +7988,10 @@
                             ...testState.userAnswers,
                             ...parsedDraft.userAnswers,
                           };
+                        }
+                        if (parsedDraft.flaggedQuestions) {
+                          testState.flaggedQuestions =
+                            parsedDraft.flaggedQuestions;
                         }
                         if (parsedDraft.timeLeft !== undefined) {
                           testState.timeLeft = parsedDraft.timeLeft;
