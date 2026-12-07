@@ -282,7 +282,7 @@
         Student Control Hub
       </a>
     </li>
-    <li>
+  <li>
       <a
         href="#"
         class="nav-link flex items-center p-3 rounded-lg text-gray-700 hover:bg-red-50 hover:text-red-600 font-semibold transition-colors duration-200"
@@ -290,6 +290,16 @@
       >
         <i class="fas fa-crown text-lg mr-4"></i>
         Premium Access
+      </a>
+    </li>
+    <li>
+      <a
+        href="#"
+        class="nav-link flex items-center p-3 rounded-lg text-gray-700 hover:bg-red-50 hover:text-red-600 font-semibold transition-colors duration-200"
+        data-page="batch-test-access"
+      >
+        <i class="fas fa-layer-group text-lg mr-4"></i>
+        Course &amp; Batch Access
       </a>
     </li>
     <li>
@@ -379,9 +389,9 @@
         ></main>
       </div>
     </div>
-    <div
+   <div
       id="message-box"
-      class="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center z-[1000] hidden"
+      class="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center z-[1200] hidden"
     >
       <div
         class="bg-white p-6 rounded-lg shadow-xl max-w-sm w-full text-center"
@@ -400,7 +410,7 @@
     <script src="block-location.js"></script>
   <script type="module">
      import { initializeApp, getApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import {
+  import {
         getFirestore,
         collection,
         collectionGroup, // Added for cross-user searching
@@ -408,9 +418,11 @@
         addDoc,
         updateDoc,
         deleteDoc,
+        deleteField,
         onSnapshot,
         getDoc,
         serverTimestamp,
+        Timestamp,
         query,
         where,
         getDocs,
@@ -483,8 +495,8 @@
 // Default fallback permissions. These will be overridden by Firestore settings.
       let ROLE_PERMISSIONS = {
         [ROLES.SUPER_ADMIN]: ["*"],
-        [ROLES.ADMIN]: ["dashboard", "messages", "speaking-requests", "our-teacher", "community-forum", "blog", "free-resources", "pdf-resources", "testimonial", "premium-access", "writing-submissions", "user-management", "student-hub", "audit-logs", "user-roles"],
-        [ROLES.MODERATOR]: ["dashboard", "messages", "speaking-requests", "community-forum", "writing-submissions", "student-hub"],
+        [ROLES.ADMIN]: ["dashboard", "messages", "speaking-requests", "our-teacher", "community-forum", "blog", "free-resources", "pdf-resources", "testimonial", "premium-access", "batch-test-access", "writing-submissions", "user-management", "student-hub", "audit-logs", "user-roles"],
+        [ROLES.MODERATOR]: ["dashboard", "messages", "speaking-requests", "community-forum", "writing-submissions", "student-hub", "batch-test-access"],
         [ROLES.EDITOR]: ["dashboard", "our-teacher", "blog", "free-resources", "pdf-resources", "testimonial"]
       };
 
@@ -494,14 +506,24 @@
           const docRef = doc(db, "artifacts", appId, "public", "data", "system_settings", "rbac");
           const docSnap = await getDoc(docRef);
           if (docSnap.exists()) {
-            ROLE_PERMISSIONS = docSnap.data().permissions;
+            const rbacData = docSnap.data();
+            ROLE_PERMISSIONS = rbacData.permissions;
             // Ensure super admin always has full access to prevent lockout
             ROLE_PERMISSIONS[ROLES.SUPER_ADMIN] = ["*"];
+            // Auto-enable new batch-test-access module for admin & moderator until Super Admin configures User Roles
+            if (!rbacData.batchAccessConfigured) {
+              if (Array.isArray(ROLE_PERMISSIONS[ROLES.ADMIN]) && !ROLE_PERMISSIONS[ROLES.ADMIN].includes("batch-test-access")) {
+                ROLE_PERMISSIONS[ROLES.ADMIN].push("batch-test-access");
+              }
+              if (Array.isArray(ROLE_PERMISSIONS[ROLES.MODERATOR]) && !ROLE_PERMISSIONS[ROLES.MODERATOR].includes("batch-test-access")) {
+                ROLE_PERMISSIONS[ROLES.MODERATOR].push("batch-test-access");
+              }
+            }
           } else {
             // Save defaults if it doesn't exist, but ONLY if the user is a Super Admin
             // because lower roles do not have write access to system_settings.
             if (currentUserRole === ROLES.SUPER_ADMIN) {
-                await setDoc(docRef, { permissions: ROLE_PERMISSIONS });
+                await setDoc(docRef, { permissions: ROLE_PERMISSIONS, batchAccessConfigured: true });
             }
           }
         } catch (error) {
@@ -4790,7 +4812,7 @@ const WRITING_SUBMISSIONS_HTML = `
           });
       };
 
-      const ALL_PAGES = ["dashboard", "messages", "speaking-requests", "our-teacher", "community-forum", "blog", "free-resources", "pdf-resources", "testimonial", "user-management", "student-hub", "user-roles", "premium-access", "writing-submissions", "audit-logs"];
+     const ALL_PAGES = ["dashboard", "messages", "speaking-requests", "our-teacher", "community-forum", "blog", "free-resources", "pdf-resources", "testimonial", "user-management", "student-hub", "user-roles", "premium-access", "batch-test-access", "writing-submissions", "audit-logs"];
       const renderRolePermissions = () => {
           const container = document.getElementById("role-permissions-matrix");
           if (!container) return;
@@ -4822,7 +4844,7 @@ const WRITING_SUBMISSIONS_HTML = `
           });
 
           try {
-              await setDoc(doc(db, "artifacts", appId, "public", "data", "system_settings", "rbac"), { permissions: newPerms });
+              await setDoc(doc(db, "artifacts", appId, "public", "data", "system_settings", "rbac"), { permissions: newPerms, batchAccessConfigured: true });
               ROLE_PERMISSIONS = newPerms;
               window.logAdminAction("UPDATE", "SETTINGS", "rbac", "Updated dynamic role permissions matrix");
               updateSidebarNavigation();
@@ -5148,7 +5170,7 @@ const WRITING_SUBMISSIONS_HTML = `
             console.warn("userProfile scan:", e);
           }
 
-          // 2. Fetch User gameStats summaries (Reads actual active packages, custom validity & staff flags)
+        // 2. Fetch User gameStats summaries (Reads actual active packages, custom validity & staff flags)
           try {
             const statsSnap = await getDocs(collectionGroup(db, "gameStats"));
             statsSnap.docs.forEach((d) => {
@@ -5158,12 +5180,13 @@ const WRITING_SUBMISSIONS_HTML = `
               const uid = uIndex !== -1 && pathParts[uIndex + 1] ? pathParts[uIndex + 1] : d.id;
               const s = getOrCreateStudent(uid, data.email, data.name);
               if (s) {
-                if (data.isPremium) s.isPremium = true;
+                if (data.isSuspended) s.isSuspended = true;
+                if (data.suspendedFromPremium) s.wasPremium = true;
+                if (data.isPremium && !data.isSuspended) s.isPremium = true;
                 if (data.premiumPackage) s.package = data.premiumPackage;
                 if (data.expiresAt) s.expiresAt = data.expiresAt;
                 if (data.isStaff) s.isStaff = true;
                 if (data.role) s.role = data.role;
-                if (data.isSuspended) s.isSuspended = true;
               }
             });
           } catch (e) {
@@ -5178,7 +5201,9 @@ const WRITING_SUBMISSIONS_HTML = `
               const uid = p.userId || d.id;
               const s = getOrCreateStudent(uid, p.email, p.name);
               if (s) {
-                s.isPremium = true;
+                if (p.isSuspended) s.isSuspended = true;
+                if (!s.isSuspended) s.isPremium = true;
+                else s.wasPremium = true;
                 s.package = p.package || s.package || "Custom Plan";
                 if (p.expiresAt) s.expiresAt = p.expiresAt;
               }
@@ -5385,14 +5410,14 @@ const WRITING_SUBMISSIONS_HTML = `
             let barPercent = 0;
             let barColor = "bg-slate-300";
 
-            if (student.isStaff) {
+           if (student.isSuspended) {
+              statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-200">Suspended</span>`;
+              validityText = `<span class="text-rose-600 font-bold text-xs">Access Blocked</span>`;
+            } else if (student.isStaff) {
               statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-purple-100 text-purple-800 border border-purple-200">Staff</span>`;
               validityText = `<span class="text-purple-700 font-bold text-xs">Permanent</span>`;
               barPercent = 100;
               barColor = "bg-purple-500";
-            } else if (student.isSuspended) {
-              statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-200">Suspended</span>`;
-              validityText = `<span class="text-rose-600 font-bold text-xs">Access Blocked</span>`;
             } else if (student.isPremium && expMillis) {
               if (expMillis > now) {
                 const daysLeft = Math.ceil((expMillis - now) / (1000 * 60 * 60 * 24));
@@ -5653,21 +5678,22 @@ const WRITING_SUBMISSIONS_HTML = `
         const statusBadge = document.getElementById("modal-status-badge");
         const killswitchBtn = document.getElementById("modal-killswitch-btn");
 
+       killswitchBtn.disabled = false;
         if (student.isSuspended) {
           statusBadge.className = "px-3 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-200";
           statusBadge.textContent = "Suspended";
-          killswitchBtn.className = "px-4 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-all shadow-sm";
+          killswitchBtn.className = "px-4 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-all shadow-sm cursor-pointer";
           killswitchBtn.textContent = "Reactivate Access";
         } else if (student.isPremium || student.isStaff) {
           statusBadge.className = "px-3 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-200";
           statusBadge.textContent = "Active Access";
-          killswitchBtn.className = "px-4 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition-all";
+          killswitchBtn.className = "px-4 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition-all cursor-pointer";
           killswitchBtn.textContent = "Freeze / Suspend";
         } else {
           statusBadge.className = "px-3 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-200";
           statusBadge.textContent = "Standard User";
-          killswitchBtn.className = "px-4 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-400 cursor-not-allowed";
-          killswitchBtn.textContent = "No Active Plan";
+          killswitchBtn.className = "px-4 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition-all cursor-pointer";
+          killswitchBtn.textContent = "Freeze / Suspend";
         }
 
         // Completed Tests List with Unlock Tool
@@ -5799,17 +5825,64 @@ const WRITING_SUBMISSIONS_HTML = `
       window.toggleStudentAccessKillSwitch = async () => {
         if (!currentActiveStudent) return;
         const newSuspendedState = !currentActiveStudent.isSuspended;
-        
+        const killswitchBtn = document.getElementById("modal-killswitch-btn");
+        if (killswitchBtn) {
+          killswitchBtn.disabled = true;
+          killswitchBtn.innerHTML = `<i class="fas fa-spinner fa-spin mr-1"></i> ${newSuspendedState ? "Freezing..." : "Reactivating..."}`;
+        }
+
+        const wasPrem = Boolean(
+          currentActiveStudent.isPremium ||
+          currentActiveStudent.wasPremium ||
+          (currentActiveStudent.package && currentActiveStudent.package !== "Free Tier")
+        );
+        const restoredPremium = newSuspendedState ? false : wasPrem;
+
         try {
-          // Update gameStats/summary
+          // 1. Update gameStats/summary
           await setDoc(doc(db, "artifacts", appId, "users", currentActiveStudent.uid, "gameStats", "summary"), {
             isSuspended: newSuspendedState,
-            isPremium: newSuspendedState ? false : currentActiveStudent.isPremium,
-            updatedAt: serverTimestamp()
+            isPremium: restoredPremium,
+            suspendedFromPremium: newSuspendedState ? wasPrem : false,
+            updatedAt: serverTimestamp(),
+            updatedByAdmin: auth.currentUser?.email || "admin"
           }, { merge: true });
 
+          // 2. Sync suspension flag in public/data/premiumUsers if present
+          try {
+            const premRef = doc(db, "artifacts", appId, "public", "data", "premiumUsers", currentActiveStudent.uid);
+            const premSnap = await getDoc(premRef);
+            if (premSnap.exists()) {
+              await updateDoc(premRef, {
+                isSuspended: newSuspendedState,
+                updatedAt: serverTimestamp()
+              });
+            }
+          } catch (e) {}
+
+          // 3. Sync suspension flag in public/data/emailTestGrants if present
+          const cleanEmail = (currentActiveStudent.email || "").toLowerCase().trim();
+          if (cleanEmail && cleanEmail.includes("@") && !cleanEmail.includes("/")) {
+            try {
+              const emailGrantRef = doc(db, "artifacts", appId, "public", "data", "emailTestGrants", cleanEmail);
+              const emailGrantSnap = await getDoc(emailGrantRef);
+              if (emailGrantSnap.exists()) {
+                await updateDoc(emailGrantRef, {
+                  isSuspended: newSuspendedState,
+                  updatedAt: serverTimestamp()
+                });
+              }
+            } catch (e) {}
+          }
+
           currentActiveStudent.isSuspended = newSuspendedState;
-          if (newSuspendedState) currentActiveStudent.isPremium = false;
+          if (newSuspendedState) {
+            currentActiveStudent.wasPremium = wasPrem;
+            currentActiveStudent.isPremium = false;
+          } else {
+            currentActiveStudent.isPremium = restoredPremium;
+            currentActiveStudent.wasPremium = false;
+          }
 
           await window.logAdminAction(
             newSuspendedState ? "REVOKE" : "GRANT",
@@ -5818,11 +5891,12 @@ const WRITING_SUBMISSIONS_HTML = `
             newSuspendedState ? "Suspended test access via Kill-Switch" : "Reactivated student access"
           );
 
-          showMessage(newSuspendedState ? "Student access has been frozen." : "Student access reactivated!");
           window.openStudentModal(currentActiveStudent.uid);
           filterAndRenderTable();
+          showMessage(newSuspendedState ? "Student access has been frozen." : "Student access reactivated!");
         } catch (err) {
           console.error(err);
+          if (killswitchBtn) killswitchBtn.disabled = false;
           showMessage("Error updating access status: " + err.message);
         }
       };
@@ -5899,7 +5973,7 @@ const WRITING_SUBMISSIONS_HTML = `
 
         const pkgVal = document.getElementById("modal-package-select").value;
         const dateVal = document.getElementById("modal-expiry-date").value;
-        let expiresAt = dateVal ? new Date(dateVal + "T23:59:59") : null;
+       let expiresAt = dateVal ? new Date(dateVal + "T23:59:59") : null;
         let isPremium = pkgVal !== "Free Tier";
 
         if (pkgVal === "Lifetime Access") {
@@ -5907,13 +5981,16 @@ const WRITING_SUBMISSIONS_HTML = `
           expiresAt.setFullYear(expiresAt.getFullYear() + 25);
         }
 
+        const keepSuspended = Boolean(currentActiveStudent.isSuspended);
+
         try {
           // 1. Update Game Stats
           await setDoc(doc(db, "artifacts", appId, "users", currentActiveStudent.uid, "gameStats", "summary"), {
-            isPremium: isPremium,
+            isPremium: keepSuspended ? false : isPremium,
+            suspendedFromPremium: keepSuspended ? isPremium : false,
             premiumPackage: pkgVal,
             expiresAt: expiresAt,
-            isSuspended: false,
+            isSuspended: keepSuspended,
             updatedAt: serverTimestamp(),
             updatedByAdmin: auth.currentUser.email
           }, { merge: true });
@@ -5926,6 +6003,7 @@ const WRITING_SUBMISSIONS_HTML = `
               email: currentActiveStudent.email,
               package: pkgVal,
               expiresAt: expiresAt,
+              isSuspended: keepSuspended,
               grantedAt: serverTimestamp(),
               grantedByAdmin: auth.currentUser.email
             }, { merge: true });
@@ -5934,9 +6012,10 @@ const WRITING_SUBMISSIONS_HTML = `
           }
 
           currentActiveStudent.package = pkgVal;
-          currentActiveStudent.isPremium = isPremium;
+          currentActiveStudent.isPremium = keepSuspended ? false : isPremium;
+          currentActiveStudent.wasPremium = keepSuspended ? isPremium : false;
           currentActiveStudent.expiresAt = expiresAt;
-          currentActiveStudent.isSuspended = false;
+          currentActiveStudent.isSuspended = keepSuspended;
 
           await window.logAdminAction("UPDATE", "STUDENT_ACCESS", currentActiveStudent.uid, `Updated access to ${pkgVal} (Expires: ${expiresAt ? expiresAt.toLocaleDateString() : 'N/A'})`);
           showMessage("Student access successfully updated!");
@@ -5961,8 +6040,1521 @@ const WRITING_SUBMISSIONS_HTML = `
         });
       };
 
-      // ==========================================
+     // ==========================================
       // --- END: STUDENT INTELLIGENCE & ACCESS HUB ---
+      // ==========================================
+
+      // ==========================================
+      // --- START: DEDICATED COURSE & BATCH BULK TEST ACCESS ---
+      // ==========================================
+      const BATCH_TEST_ACCESS_HTML = `
+        ${generatePageHeader("Course & Batch Test Access")}
+        <div class="space-y-6">
+          <!-- Hero Info Banner -->
+          <div class="bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 rounded-2xl p-5 sm:p-6 text-white shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 text-xs font-bold mb-2">
+                <i class="fas fa-layer-group"></i> Bulk &amp; Course-Based Test Unlock
+              </div>
+              <h2 class="text-xl sm:text-2xl font-extrabold tracking-tight">Assign Mock Tests to Batches in Bulk</h2>
+              <p class="text-emerald-50 text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
+                Select a course preset (Writing Batch, Reading Course, Full IELTS, or Custom), pick the exact tests, and paste all student emails together. Admitted students who haven't signed up yet will auto-unlock when they log in with their email.
+              </p>
+            </div>
+            <button type="button" id="batch-refresh-all-btn" class="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/25 transition-colors">
+              <i class="fas fa-sync-alt"></i> Sync Directory &amp; Tests
+            </button>
+          </div>
+
+         <div id="batch-catalog-warning" class="hidden bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-3.5 text-xs flex items-start gap-2.5">
+            <i class="fas fa-exclamation-triangle mt-0.5 text-amber-600"></i>
+            <div id="batch-catalog-warning-text">
+              <strong>Live test catalog files could not be imported here.</strong> Fallback IDs are displayed below.
+            </div>
+          </div>
+
+          <!-- Builder Grid -->
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+            <!-- Left: Presets & Test Selector -->
+            <div class="xl:col-span-7 bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-5">
+              <div>
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
+                    <span class="w-6 h-6 rounded-full bg-emerald-100 text-emerald-700 inline-flex items-center justify-center text-xs font-bold">1</span>
+                    Select Course Preset &amp; Batch Details
+                  </h3>
+                  <span class="text-[11px] text-gray-400">1-click presets or customize tests below</span>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2" id="batch-preset-buttons">
+                  <button type="button" data-preset="writing-batch" class="batch-preset-btn p-2.5 rounded-xl border border-gray-200 text-left hover:border-emerald-400 hover:bg-emerald-50/50 transition-all">
+                    <div class="text-xs font-bold text-gray-800 flex items-center justify-between">
+                      <span>Writing Batch</span>
+                      <i class="fas fa-pen-nib text-emerald-600"></i>
+                    </div>
+                    <div class="text-[10px] text-gray-500 mt-1">1 Last Writing Test</div>
+                  </button>
+                  <button type="button" data-preset="reading-course" class="batch-preset-btn p-2.5 rounded-xl border border-gray-200 text-left hover:border-indigo-400 hover:bg-indigo-50/50 transition-all">
+                    <div class="text-xs font-bold text-gray-800 flex items-center justify-between">
+                      <span>Reading Course</span>
+                      <i class="fas fa-book-open text-indigo-600"></i>
+                    </div>
+                    <div class="text-[10px] text-gray-500 mt-1">3 Reading Tests</div>
+                  </button>
+                  <button type="button" data-preset="full-ielts" class="batch-preset-btn p-2.5 rounded-xl border border-gray-200 text-left hover:border-purple-400 hover:bg-purple-50/50 transition-all">
+                    <div class="text-xs font-bold text-gray-800 flex items-center justify-between">
+                      <span>Full IELTS</span>
+                      <i class="fas fa-graduation-cap text-purple-600"></i>
+                    </div>
+                    <div class="text-[10px] text-gray-500 mt-1">2 Tests / Module</div>
+                  </button>
+                  <button type="button" data-preset="other-course" class="batch-preset-btn p-2.5 rounded-xl border border-gray-200 text-left hover:border-amber-400 hover:bg-amber-50/50 transition-all">
+                    <div class="text-xs font-bold text-gray-800 flex items-center justify-between">
+                      <span>Other Course</span>
+                      <i class="fas fa-star text-amber-500"></i>
+                    </div>
+                    <div class="text-[10px] text-gray-500 mt-1">2 Tests Preset</div>
+                  </button>
+                  <button type="button" data-preset="custom" class="batch-preset-btn p-2.5 rounded-xl border border-gray-200 text-left hover:border-gray-400 hover:bg-gray-50 transition-all">
+                    <div class="text-xs font-bold text-gray-800 flex items-center justify-between">
+                      <span>Custom</span>
+                      <i class="fas fa-sliders-h text-gray-600"></i>
+                    </div>
+                    <div class="text-[10px] text-gray-500 mt-1">Pick Any Tests</div>
+                  </button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label class="block text-xs font-bold text-gray-700 mb-1">Course / Batch Name <span class="text-red-500">*</span></label>
+                  <input type="text" id="batch-course-name" placeholder="e.g. Writing Batch - Dec 2026" class="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none">
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-gray-700 mb-1">Access Validity / Expiry</label>
+                  <select id="batch-expiry-select" class="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none">
+                    <option value="unlimited" selected>No Expiry (Active Until Taken)</option>
+                    <option value="30">30 Days</option>
+                    <option value="60">60 Days</option>
+                    <option value="90">90 Days</option>
+                    <option value="180">180 Days</option>
+                    <option value="custom_days">Custom Number of Days</option>
+                    <option value="exact_date">Exact Expiry Date</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="batch-custom-days-wrap" class="hidden">
+                <label class="block text-xs font-bold text-gray-700 mb-1">Enter Validity Days</label>
+                <input type="number" id="batch-custom-days" min="1" max="3650" value="45" class="w-full sm:w-48 px-3 py-2 rounded-lg border border-gray-300 text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+              </div>
+
+              <div id="batch-exact-date-wrap" class="hidden">
+                <label class="block text-xs font-bold text-gray-700 mb-1">Select Exact Expiry Date</label>
+                <input type="date" id="batch-exact-date" class="w-full sm:w-56 px-3 py-2 rounded-lg border border-gray-300 text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+              </div>
+
+              <!-- Step 2: Module & Test Selector -->
+              <div class="pt-3 border-t border-gray-100">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
+                    <span class="w-6 h-6 rounded-full bg-emerald-100 text-emerald-700 inline-flex items-center justify-center text-xs font-bold">2</span>
+                    Choose Tests to Unlock
+                  </h3>
+                  <button type="button" id="batch-clear-tests-btn" class="text-xs font-semibold text-red-600 hover:text-red-700 px-2.5 py-1 rounded-lg hover:bg-red-50 transition-colors">
+                    <i class="fas fa-times mr-1"></i>Clear All Selected
+                  </button>
+                </div>
+
+                <!-- Selected Summary Bar -->
+                <div id="batch-selected-summary" class="mb-3 p-3 rounded-xl bg-gray-50 border border-gray-200 text-xs text-gray-600">
+                  No tests selected yet.
+                </div>
+
+                <!-- Module Tabs -->
+                <div class="flex flex-wrap gap-2 mb-3" id="batch-module-tabs">
+                  <button type="button" data-module-tab="writing" class="batch-mod-tab px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors">
+                    Writing <span id="batch-tab-count-writing" class="ml-1 px-1.5 py-0.5 rounded-full text-[10px]">0</span>
+                  </button>
+                  <button type="button" data-module-tab="reading" class="batch-mod-tab px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors">
+                    Reading <span id="batch-tab-count-reading" class="ml-1 px-1.5 py-0.5 rounded-full text-[10px]">0</span>
+                  </button>
+                  <button type="button" data-module-tab="listening" class="batch-mod-tab px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors">
+                    Listening <span id="batch-tab-count-listening" class="ml-1 px-1.5 py-0.5 rounded-full text-[10px]">0</span>
+                  </button>
+                  <button type="button" data-module-tab="speaking" class="batch-mod-tab px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors">
+                    Speaking <span id="batch-tab-count-speaking" class="ml-1 px-1.5 py-0.5 rounded-full text-[10px]">0</span>
+                  </button>
+                </div>
+
+                <!-- Quick Selection Buttons -->
+                <div id="batch-module-quick-actions" class="flex flex-wrap items-center gap-1.5 mb-3"></div>
+
+                <!-- Checkboxes Grid -->
+                <div id="batch-tests-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-72 overflow-y-auto pr-1"></div>
+
+                <!-- Custom Test ID Input -->
+                <div class="mt-3 pt-3 border-t border-gray-100 flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                  <input type="text" id="batch-custom-test-id" placeholder="Optional: add custom Test ID to current module..." class="flex-1 px-3 py-1.5 rounded-lg border border-gray-300 text-xs focus:ring-2 focus:ring-emerald-500 outline-none">
+                  <button type="button" id="batch-add-custom-id-btn" class="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold transition-colors">
+                    <i class="fas fa-plus mr-1"></i>Add Test ID
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Bulk Email Input & Submit -->
+            <div class="xl:col-span-5 bg-white rounded-2xl border border-gray-200 shadow-sm p-5 flex flex-col justify-between space-y-4">
+              <div class="space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
+                    <span class="w-6 h-6 rounded-full bg-emerald-100 text-emerald-700 inline-flex items-center justify-center text-xs font-bold">3</span>
+                    Paste Student Emails (Bulk)
+                  </h3>
+                  <div class="flex items-center gap-2">
+                    <label for="batch-csv-upload" class="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition-colors">
+                      <i class="fas fa-file-csv"></i> Import CSV/TXT
+                    </label>
+                    <input type="file" id="batch-csv-upload" accept=".csv,.txt" class="hidden">
+                    <button type="button" id="batch-clear-emails-btn" class="px-2 py-1 rounded-lg text-xs text-gray-500 hover:text-red-600 hover:bg-red-50 transition-colors">
+                      Clear
+                    </button>
+                  </div>
+                </div>
+
+                <textarea id="batch-emails-input" rows="9" placeholder="Paste student emails from Excel, Google Sheets, WhatsApp, or Messenger...&#10;Example:&#10;student1@gmail.com&#10;student2@gmail.com, student3@yahoo.com" class="w-full p-3 rounded-xl border border-gray-300 text-xs font-mono leading-relaxed focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none resize-y"></textarea>
+
+                <!-- Live Email Parse Summary -->
+                <div class="bg-gray-50 border border-gray-200 rounded-xl p-3.5 space-y-2.5">
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                    <div class="bg-white rounded-lg p-2 border border-gray-200">
+                      <div id="batch-count-valid" class="text-base font-bold text-gray-800">0</div>
+                      <div class="text-[10px] font-medium text-gray-500">Valid Emails</div>
+                    </div>
+                    <div class="bg-white rounded-lg p-2 border border-emerald-200">
+                      <div id="batch-count-registered" class="text-base font-bold text-emerald-600">0</div>
+                      <div class="text-[10px] font-medium text-gray-500">Registered</div>
+                    </div>
+                    <div class="bg-white rounded-lg p-2 border border-amber-200">
+                      <div id="batch-count-pending" class="text-base font-bold text-amber-600">0</div>
+                      <div class="text-[10px] font-medium text-gray-500">Pending Sign-up</div>
+                    </div>
+                    <div class="bg-white rounded-lg p-2 border border-red-200">
+                      <div id="batch-count-invalid" class="text-base font-bold text-red-600">0</div>
+                      <div class="text-[10px] font-medium text-gray-500">Invalid / Dup</div>
+                    </div>
+                  </div>
+                  <p class="text-[11px] text-gray-500 leading-snug">
+                    <i class="fas fa-info-circle text-indigo-500 mr-1"></i>
+                    <strong>Pending Sign-up</strong> students automatically unlock their tests the moment they register or log in with that exact email.
+                  </p>
+                  <div id="batch-invalid-preview" class="hidden text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg p-2 break-all"></div>
+                </div>
+              </div>
+
+              <div class="pt-3 border-t border-gray-100">
+                <button type="button" id="batch-assign-submit-btn" class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm shadow-sm flex items-center justify-center gap-2 transition-colors">
+                  <i class="fas fa-paper-plane"></i> Review &amp; Assign Tests to Batch
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Single-Email Grant Lookup -->
+          <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
+                  <i class="fas fa-search text-indigo-500"></i> Quick Student Email Grant Check
+                </h3>
+                <p class="text-xs text-gray-500">Check or remove course batch grants for any individual student email.</p>
+              </div>
+              <div class="flex gap-2 w-full sm:w-auto">
+                <input type="email" id="batch-lookup-email" placeholder="student@gmail.com" class="flex-1 sm:w-64 px-3 py-2 rounded-lg border border-gray-300 text-xs focus:ring-2 focus:ring-indigo-500 outline-none">
+                <button type="button" id="batch-lookup-btn" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors">
+                  Check
+                </button>
+              </div>
+            </div>
+            <div id="batch-lookup-result" class="hidden"></div>
+          </div>
+
+          <!-- Active Course Batches Directory -->
+          <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 class="text-base font-bold text-gray-800 flex items-center gap-2">
+                  <i class="fas fa-folder-open text-emerald-600"></i> Active Course &amp; Batch Grants
+                </h3>
+                <p class="text-xs text-gray-500">Search by batch name or student email to add late admissions, remove students, update expiry, or revoke a batch.</p>
+              </div>
+              <div class="flex items-center gap-2 w-full sm:w-auto">
+                <div class="relative flex-1 sm:w-64">
+                  <i class="fas fa-search absolute left-3 top-2.5 text-gray-400 text-xs"></i>
+                  <input type="text" id="batch-directory-search" placeholder="Search batch or email..." class="w-full pl-8 pr-3 py-2 rounded-lg border border-gray-300 text-xs focus:ring-2 focus:ring-emerald-500 outline-none">
+                </div>
+                <button type="button" id="batch-directory-refresh-btn" class="px-3 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 text-gray-600 text-xs font-semibold transition-colors">
+                  <i class="fas fa-sync-alt"></i>
+                </button>
+              </div>
+            </div>
+
+            <div id="batch-directory-list" class="space-y-3">
+              <div class="text-center py-8 text-xs text-gray-400">Loading course batches...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Confirmation Modal (below #message-box z-[1000]) -->
+        <div id="batch-confirm-modal" class="hidden fixed inset-0 z-[950] bg-gray-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-gray-200 overflow-hidden">
+            <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+              <h4 id="batch-confirm-title" class="text-base font-bold text-gray-800">Confirm Action</h4>
+              <button type="button" id="batch-confirm-close" class="text-gray-400 hover:text-gray-600 p-1">
+                <i class="fas fa-times"></i>
+              </button>
+            </div>
+            <div id="batch-confirm-body" class="p-5 text-xs text-gray-600 space-y-3 max-h-[65vh] overflow-y-auto"></div>
+            <div class="px-5 py-3.5 bg-gray-50 border-t border-gray-100 flex justify-end gap-2">
+              <button type="button" id="batch-confirm-cancel" class="px-4 py-2 rounded-lg border border-gray-300 bg-white hover:bg-gray-100 text-gray-700 text-xs font-semibold">Cancel</button>
+              <button type="button" id="batch-confirm-proceed" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Confirm</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Manage Batch Modal (below #batch-confirm-modal & #message-box) -->
+        <div id="batch-manage-modal" class="hidden fixed inset-0 z-[900] bg-gray-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-gray-200 overflow-hidden flex flex-col max-h-[90vh]">
+            <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50">
+              <div class="min-w-0 pr-2">
+                <h4 id="batch-manage-title" class="text-base font-bold text-gray-800 truncate">Manage Batch</h4>
+                <p id="batch-manage-subtitle" class="text-xs text-gray-500 mt-0.5 truncate"></p>
+              </div>
+              <button type="button" id="batch-manage-close" class="text-gray-400 hover:text-gray-600 p-1.5 shrink-0">
+                <i class="fas fa-times text-base"></i>
+              </button>
+            </div>
+            <div class="p-5 overflow-y-auto space-y-5 flex-1">
+              <!-- Assigned Tests Summary -->
+              <div class="bg-gray-50 rounded-xl border border-gray-200 p-3.5">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5">Assigned Tests</div>
+                <div id="batch-manage-tests" class="text-xs text-gray-700 flex flex-wrap gap-1"></div>
+              </div>
+
+              <!-- Update Expiry -->
+              <div class="bg-gray-50 rounded-xl border border-gray-200 p-3.5 space-y-2">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Batch Expiry Settings</div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <select id="batch-manage-expiry-select" class="px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-xs">
+                    <option value="unlimited">No Expiry (Unlimited)</option>
+                    <option value="30">30 Days from Now</option>
+                    <option value="60">60 Days from Now</option>
+                    <option value="90">90 Days from Now</option>
+                    <option value="exact_date">Exact Date</option>
+                  </select>
+                  <input type="date" id="batch-manage-exact-date" class="hidden px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-xs">
+                  <button type="button" id="batch-manage-save-expiry-btn" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">
+                    Update Expiry
+                  </button>
+                </div>
+              </div>
+
+              <!-- Add More Students -->
+              <div class="bg-emerald-50/50 rounded-xl border border-emerald-200 p-3.5 space-y-2">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-800">Add More Students to This Batch</div>
+                <textarea id="batch-manage-add-emails" rows="3" placeholder="Paste additional student emails (newline, comma, or space separated)..." class="w-full p-2.5 rounded-lg border border-emerald-300 bg-white text-xs font-mono outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+                <div class="flex justify-end">
+                  <button type="button" id="batch-manage-add-emails-btn" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">
+                    <i class="fas fa-user-plus mr-1"></i> Add Students
+                  </button>
+                </div>
+              </div>
+
+              <!-- Students List -->
+              <div class="space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="text-xs font-bold text-gray-700">Students in Batch (<span id="batch-manage-student-count">0</span>)</div>
+                  <input type="text" id="batch-manage-student-filter" placeholder="Filter student email..." class="px-2.5 py-1 rounded-lg border border-gray-300 text-xs w-48 outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <div id="batch-manage-student-list" class="border border-gray-200 rounded-xl divide-y divide-gray-100 max-h-60 overflow-y-auto"></div>
+              </div>
+            </div>
+            <div class="px-5 py-3 bg-gray-50 border-t border-gray-100 flex justify-between items-center">
+              <button type="button" id="batch-manage-revoke-btn" class="px-3.5 py-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold">
+                <i class="fas fa-trash-alt mr-1"></i> Revoke Entire Batch
+              </button>
+              <button type="button" id="batch-manage-done-btn" class="px-4 py-2 rounded-lg bg-gray-800 hover:bg-gray-900 text-white text-xs font-semibold">Close</button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      let batchCatalogCache = null;
+      let batchCatalogFallbackUsed = false;
+      let batchKnownUsersMap = null;
+      let batchDirectoryList = [];
+      let batchActiveModuleTab = "writing";
+      let batchCurrentPreset = "writing-batch";
+      let batchSelectedTests = {
+        listening: new Set(),
+        reading: new Set(),
+        writing: new Set(),
+        speaking: new Set()
+      };
+      let batchCurrentManageId = null;
+
+      function batchEsc(str) {
+        return String(str ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function batchFormatTs(ts) {
+        if (!ts) return "No Expiry";
+        const ms = typeof ts.toMillis === "function" ? ts.toMillis() : (ts.seconds ? ts.seconds * 1000 : Number(ts));
+        if (!ms || Number.isNaN(ms)) return "No Expiry";
+        return new Date(ms).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+      }
+
+      function batchIsExpired(ts) {
+        if (!ts) return false;
+        const ms = typeof ts.toMillis === "function" ? ts.toMillis() : (ts.seconds ? ts.seconds * 1000 : Number(ts));
+        return Boolean(ms && ms < Date.now());
+      }
+
+     async function ensureBatchTestCatalog(force = false) {
+        if (batchCatalogCache && !force) return batchCatalogCache;
+        batchCatalogFallbackUsed = false;
+        let mockTests = [];
+        let writingTests = [];
+
+        for (const path of ["./mock-test-data.js", "/mock-test-data.js"]) {
+          if (mockTests.length) break;
+          try {
+            const mockMod = await import(path);
+            const arr = mockMod?.allMockTests || mockMod?.default;
+            if (Array.isArray(arr) && arr.length) mockTests = arr;
+          } catch (e) {
+            console.warn(`Could not import ${path}:`, e);
+          }
+        }
+
+        for (const path of ["./writing-test-data.js", "/writing-test-data.js"]) {
+          if (writingTests.length) break;
+          try {
+            const writingMod = await import(path);
+            const arr = writingMod?.allWritingTests || writingMod?.default;
+            if (Array.isArray(arr) && arr.length) writingTests = arr;
+          } catch (e) {
+            console.warn(`Could not import ${path}:`, e);
+          }
+        }
+
+        const listeningList = mockTests.filter(t => (t.moduleId || t.module) === "listening").map((t, i) => ({
+          id: String(t.id),
+          title: t.title || `Listening Test ${i + 1}`,
+          index: i
+        }));
+
+        const readingList = mockTests.filter(t => (t.moduleId || t.module) === "reading").map((t, i) => ({
+          id: String(t.id),
+          title: t.title || `Reading Test ${i + 1}`,
+          index: i
+        }));
+
+        const writingRaw = writingTests.length ? writingTests : mockTests.filter(t => (t.moduleId || t.module) === "writing");
+        const writingList = writingRaw.map((t, i) => ({
+          id: String(t.id),
+          title: t.title || `Writing Test ${i + 1}`,
+          index: i
+        }));
+
+        const speakingRaw = mockTests.filter(t => (t.moduleId || t.module) === "speaking");
+        const speakingList = (speakingRaw.length ? speakingRaw : Array.from({ length: 15 }, (_, i) => ({
+          id: `spk-test-${i + 1}`,
+          title: `Speaking Mock Test ${i + 1}`
+        }))).map((t, i) => ({
+          id: String(t.id),
+          title: t.title || `Speaking Mock Test ${i + 1}`,
+          index: i
+        }));
+
+        if (!listeningList.length || !readingList.length || !writingList.length) {
+          batchCatalogFallbackUsed = true;
+        }
+
+        batchCatalogCache = {
+          listening: listeningList.length ? listeningList : Array.from({ length: 16 }, (_, i) => ({ id: `listening-${i + 1}`, title: `Listening Test ${i + 1}`, index: i })),
+          reading: readingList.length ? readingList : Array.from({ length: 16 }, (_, i) => ({ id: `reading-${i + 1}`, title: `Reading Test ${i + 1}`, index: i })),
+          writing: writingList.length ? writingList : Array.from({ length: 16 }, (_, i) => ({ id: `writing-${i + 1}`, title: `Writing Test ${i + 1}`, index: i })),
+          speaking: speakingList
+        };
+        return batchCatalogCache;
+      }
+
+      async function ensureKnownUsersEmailMap(force = false) {
+        if (batchKnownUsersMap && !force) return batchKnownUsersMap;
+        const map = new Map();
+        const registerEntry = (emailRaw, uid, name) => {
+          const email = String(emailRaw || "").toLowerCase().trim();
+          if (!email || !email.includes("@")) return;
+          const existing = map.get(email);
+          if (!existing || (!existing.uid && uid)) {
+            map.set(email, { uid: uid || existing?.uid || null, name: name || existing?.name || "" });
+          }
+        };
+
+        const tasks = await Promise.allSettled([
+          getDocs(collectionGroup(db, "userProfile")),
+          getDocs(collection(db, "artifacts", appId, "public", "data", "premiumUsers")),
+          getDocs(collection(db, "artifacts", appId, "public", "data", "quizGlobalResults")),
+          getDocs(collection(db, "artifacts", appId, "public", "data", "writingSubmissions")),
+          getDocs(collection(db, "artifacts", appId, "public", "data", "speakingSubmissions")),
+          getDocs(collection(db, "artifacts", appId, "public", "data", "mockTestGlobalResults"))
+        ]);
+
+        if (tasks[0].status === "fulfilled") {
+          tasks[0].value.forEach(snap => {
+            const d = snap.data() || {};
+            const pathParts = snap.ref.path.split("/");
+            const uIndex = pathParts.indexOf("users");
+            const uid = (uIndex !== -1 && pathParts[uIndex + 1]) ? pathParts[uIndex + 1] : (d.userId || d.uid || null);
+            registerEntry(d.email, uid, d.displayName || d.name);
+          });
+        }
+        if (tasks[1].status === "fulfilled") {
+          tasks[1].value.forEach(snap => {
+            const d = snap.data() || {};
+            registerEntry(d.email, d.userId || snap.id, d.name || d.displayName);
+          });
+        }
+        for (let idx = 2; idx <= 5; idx++) {
+          if (tasks[idx].status === "fulfilled") {
+            tasks[idx].value.forEach(snap => {
+              const d = snap.data() || {};
+              registerEntry(d.userEmail || d.email, d.userId || null, d.userName || d.name);
+            });
+          }
+        }
+
+        batchKnownUsersMap = map;
+        return map;
+      }
+
+      function parseBulkEmailInput(rawText) {
+        const tokens = String(rawText || "")
+          .split(/[\s,;|\n\r\t]+/)
+          .map(t => t.replace(/^[<("'`]+|[>)"'`.,;:]+$/g, "").toLowerCase().trim())
+          .filter(Boolean);
+
+        const emailRegex = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
+        const seen = new Set();
+        const valid = [];
+        const invalid = [];
+        let duplicateCount = 0;
+
+        tokens.forEach(token => {
+          if (!emailRegex.test(token) || token.includes("/")) {
+            invalid.push(token);
+          } else if (seen.has(token)) {
+            duplicateCount++;
+          } else {
+            seen.add(token);
+            valid.push(token);
+          }
+        });
+
+        return { valid, invalid, duplicateCount };
+      }
+
+      function applyCoursePreset(presetKey) {
+        if (!batchCatalogCache) return;
+        batchCurrentPreset = presetKey;
+        batchSelectedTests = {
+          listening: new Set(),
+          reading: new Set(),
+          writing: new Set(),
+          speaking: new Set()
+        };
+
+        const nameInput = document.getElementById("batch-course-name");
+        const wList = batchCatalogCache.writing || [];
+        const rList = batchCatalogCache.reading || [];
+        const lList = batchCatalogCache.listening || [];
+        const sList = batchCatalogCache.speaking || [];
+
+        if (presetKey === "writing-batch") {
+          if (nameInput) nameInput.value = "Writing Batch";
+          if (wList.length) {
+            batchSelectedTests.writing.add(wList[wList.length - 1].id);
+          }
+          batchActiveModuleTab = "writing";
+        } else if (presetKey === "reading-course") {
+          if (nameInput) nameInput.value = "Reading Course";
+          // Reading Test #1 is free for everyone; select 3 paid Reading tests (2, 3, 4) by default
+          const slice = rList.length >= 4 ? rList.slice(1, 4) : rList.slice(0, 3);
+          slice.forEach(t => batchSelectedTests.reading.add(t.id));
+          batchActiveModuleTab = "reading";
+        } else if (presetKey === "full-ielts") {
+          if (nameInput) nameInput.value = "Full IELTS Batch";
+          (lList.length >= 3 ? lList.slice(1, 3) : lList.slice(0, 2)).forEach(t => batchSelectedTests.listening.add(t.id));
+          (rList.length >= 3 ? rList.slice(1, 3) : rList.slice(0, 2)).forEach(t => batchSelectedTests.reading.add(t.id));
+          wList.slice(0, 2).forEach(t => batchSelectedTests.writing.add(t.id));
+          sList.slice(0, 2).forEach(t => batchSelectedTests.speaking.add(t.id));
+          batchActiveModuleTab = "listening";
+        } else if (presetKey === "other-course") {
+          if (nameInput) nameInput.value = "Special Course Batch";
+          (lList.length >= 3 ? lList.slice(1, 3) : lList.slice(0, 2)).forEach(t => batchSelectedTests.listening.add(t.id));
+          (rList.length >= 3 ? rList.slice(1, 3) : rList.slice(0, 2)).forEach(t => batchSelectedTests.reading.add(t.id));
+          batchActiveModuleTab = "reading";
+        } else {
+          if (nameInput && ["Writing Batch", "Reading Course", "Full IELTS Batch", "Special Course Batch"].includes(nameInput.value.trim())) {
+            nameInput.value = "";
+          }
+        }
+
+        document.querySelectorAll(".batch-preset-btn").forEach(btn => {
+          const active = btn.dataset.preset === presetKey;
+          btn.classList.toggle("ring-2", active);
+          btn.classList.toggle("ring-emerald-500", active);
+          btn.classList.toggle("bg-emerald-50/70", active);
+          btn.classList.toggle("border-emerald-500", active);
+        });
+
+        renderBatchModuleSelector();
+      }
+
+      function renderBatchModuleSelector() {
+        if (!batchCatalogCache) return;
+        const modules = ["writing", "reading", "listening", "speaking"];
+
+        modules.forEach(mod => {
+          const count = batchSelectedTests[mod].size;
+          const tabBtn = document.querySelector(`.batch-mod-tab[data-module-tab="${mod}"]`);
+          const countBadge = document.getElementById(`batch-tab-count-${mod}`);
+          if (countBadge) countBadge.textContent = String(count);
+          if (tabBtn) {
+            const isCurrent = mod === batchActiveModuleTab;
+            tabBtn.className = `batch-mod-tab px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+              isCurrent
+                ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                : (count > 0 ? "bg-emerald-50 text-emerald-700 border-emerald-300" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50")
+            }`;
+          }
+          if (countBadge) {
+            const isCurrent = mod === batchActiveModuleTab;
+            countBadge.className = `ml-1 px-1.5 py-0.5 rounded-full text-[10px] ${
+              isCurrent ? "bg-white/20 text-white" : (count > 0 ? "bg-emerald-200 text-emerald-800" : "bg-gray-100 text-gray-500")
+            }`;
+          }
+        });
+
+        const summaryEl = document.getElementById("batch-selected-summary");
+        const totalCount = modules.reduce((acc, m) => acc + batchSelectedTests[m].size, 0);
+        if (summaryEl) {
+          if (totalCount === 0) {
+            summaryEl.innerHTML = `<span class="text-gray-500">No tests selected yet. Pick a preset above or check tests below.</span>`;
+          } else {
+            const parts = modules
+              .filter(m => batchSelectedTests[m].size > 0)
+              .map(m => {
+                const ids = Array.from(batchSelectedTests[m]);
+                const list = batchCatalogCache[m] || [];
+                const labels = ids.map(id => {
+                  const found = list.find(x => x.id === id);
+                  return found ? `#${found.index + 1}` : id;
+                });
+                return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-semibold capitalize">${m}: ${ids.length} (${batchEsc(labels.join(", "))})</span>`;
+              });
+            summaryEl.innerHTML = `<div class="flex flex-wrap items-center gap-1.5"><span class="font-bold text-gray-700 mr-1">Selected (${totalCount}):</span> ${parts.join("")}</div>`;
+          }
+        }
+
+        const quickEl = document.getElementById("batch-module-quick-actions");
+        const activeList = batchCatalogCache[batchActiveModuleTab] || [];
+        const hasDefaultFree = batchActiveModuleTab === "reading" || batchActiveModuleTab === "listening";
+        if (quickEl) {
+          quickEl.innerHTML = `
+            <span class="text-[11px] font-semibold text-gray-400 mr-1">Quick select:</span>
+            <button type="button" data-qsel="last1" class="px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-semibold border border-emerald-200">Last Test (#${activeList.length})</button>
+            <button type="button" data-qsel="first2" class="px-2 py-1 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11px] font-semibold">First 2 (1-2)</button>
+            ${hasDefaultFree ? `<button type="button" data-qsel="paid2" class="px-2 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold border border-indigo-200">Next 2 Paid (2-3)</button>` : ""}
+            <button type="button" data-qsel="first3" class="px-2 py-1 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11px] font-semibold">First 3 (1-3)</button>
+            ${hasDefaultFree ? `<button type="button" data-qsel="paid3" class="px-2 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold border border-indigo-200">Next 3 Paid (2-4)</button>` : ""}
+            <button type="button" data-qsel="last2" class="px-2 py-1 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11px] font-semibold">Last 2</button>
+            <button type="button" data-qsel="last3" class="px-2 py-1 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11px] font-semibold">Last 3</button>
+            <button type="button" data-qsel="all" class="px-2 py-1 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11px] font-semibold">All</button>
+            <button type="button" data-qsel="clear" class="px-2 py-1 rounded-md bg-red-50 hover:bg-red-100 text-red-600 text-[11px] font-semibold">Clear</button>
+          `;
+        }
+
+        const selectedSet = batchSelectedTests[batchActiveModuleTab];
+        const knownIds = new Set(activeList.map(t => t.id));
+        const customExtras = Array.from(selectedSet).filter(id => !knownIds.has(id)).map((id, i) => ({
+          id,
+          title: `Custom ID: ${id}`,
+          index: activeList.length + i,
+          isCustom: true
+        }));
+        const combinedList = [...activeList, ...customExtras];
+
+        const gridEl = document.getElementById("batch-tests-grid");
+        if (gridEl) {
+          gridEl.innerHTML = combinedList.map(test => {
+            const checked = selectedSet.has(test.id);
+            const isFreeDefault = hasDefaultFree && test.index === 0;
+            const isLast = !test.isCustom && test.index === activeList.length - 1;
+            return `
+              <label class="flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition-all ${
+                checked ? "border-emerald-500 bg-emerald-50/70 shadow-sm" : "border-gray-200 hover:border-gray-300 bg-white"
+              }">
+                <input type="checkbox" class="batch-test-checkbox mt-0.5 rounded text-emerald-600 focus:ring-emerald-500" data-module="${batchActiveModuleTab}" data-test-id="${batchEsc(test.id)}" ${checked ? "checked" : ""}>
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-xs font-bold text-gray-800">#${test.index + 1}</span>
+                    ${isLast ? `<span class="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold uppercase">Last Test</span>` : ""}
+                    ${isFreeDefault ? `<span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 text-[9px] font-bold uppercase">Already Free</span>` : ""}
+                    ${test.isCustom ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold uppercase">Custom</span>` : ""}
+                  </div>
+                  <div class="text-xs text-gray-700 truncate font-medium mt-0.5">${batchEsc(test.title)}</div>
+                  <div class="text-[10px] text-gray-400 font-mono truncate">${batchEsc(test.id)}</div>
+                </div>
+              </label>
+            `;
+          }).join("");
+        }
+      }
+
+      function updateBatchEmailAnalyzer() {
+        const textarea = document.getElementById("batch-emails-input");
+        if (!textarea) return;
+        const parsed = parseBulkEmailInput(textarea.value);
+        const map = batchKnownUsersMap || new Map();
+
+        let registered = 0;
+        let pending = 0;
+        parsed.valid.forEach(em => {
+          if (map.get(em)?.uid) registered++;
+          else pending++;
+        });
+
+        const elValid = document.getElementById("batch-count-valid");
+        const elReg = document.getElementById("batch-count-registered");
+        const elPend = document.getElementById("batch-count-pending");
+        const elInv = document.getElementById("batch-count-invalid");
+        const previewInv = document.getElementById("batch-invalid-preview");
+
+        if (elValid) elValid.textContent = String(parsed.valid.length);
+        if (elReg) elReg.textContent = String(registered);
+        if (elPend) elPend.textContent = String(pending);
+        if (elInv) elInv.textContent = String(parsed.invalid.length + parsed.duplicateCount);
+
+        if (previewInv) {
+          if (parsed.invalid.length > 0) {
+            previewInv.classList.remove("hidden");
+            const shown = parsed.invalid.slice(0, 8).map(batchEsc).join(", ");
+            const extra = parsed.invalid.length > 8 ? ` (+${parsed.invalid.length - 8} more)` : "";
+            previewInv.innerHTML = `<strong>Skipped invalid entries:</strong> ${shown}${extra}`;
+          } else {
+            previewInv.classList.add("hidden");
+            previewInv.innerHTML = "";
+          }
+        }
+      }
+
+      function resolveExpiryTimestamp(selectVal, customDaysVal, exactDateVal) {
+        if (selectVal === "unlimited") return null;
+        if (selectVal === "exact_date") {
+          if (!exactDateVal) return null;
+          const [y, m, d] = exactDateVal.split("-").map(Number);
+          const dt = new Date(y, m - 1, d, 23, 59, 59, 999);
+          return Timestamp.fromDate(dt);
+        }
+        const days = selectVal === "custom_days" ? Math.max(1, parseInt(customDaysVal || "30", 10)) : parseInt(selectVal, 10);
+        return Timestamp.fromMillis(Date.now() + days * 86400000);
+      }
+
+      function openBatchConfirmModal({ title, html, confirmLabel, confirmClass, onConfirm }) {
+        const modal = document.getElementById("batch-confirm-modal");
+        const titleEl = document.getElementById("batch-confirm-title");
+        const bodyEl = document.getElementById("batch-confirm-body");
+        const proceedBtn = document.getElementById("batch-confirm-proceed");
+        const cancelBtn = document.getElementById("batch-confirm-cancel");
+        const closeBtn = document.getElementById("batch-confirm-close");
+        if (!modal || !proceedBtn) return;
+
+        titleEl.textContent = title;
+        bodyEl.innerHTML = html;
+        proceedBtn.textContent = confirmLabel || "Confirm";
+        proceedBtn.className = confirmClass || "px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold";
+        proceedBtn.disabled = false;
+        modal.classList.remove("hidden");
+
+        const closeModal = () => modal.classList.add("hidden");
+        cancelBtn.onclick = closeModal;
+        closeBtn.onclick = closeModal;
+        proceedBtn.onclick = async () => {
+          proceedBtn.disabled = true;
+          const origText = proceedBtn.textContent;
+          proceedBtn.textContent = "Processing...";
+          try {
+            await onConfirm();
+            closeModal();
+          } catch (err) {
+            console.error(err);
+            showMessage("Operation failed: " + err.message);
+            proceedBtn.disabled = false;
+            proceedBtn.textContent = origText;
+          }
+        };
+      }
+
+      function formatModulesSummaryHtml(modulesObj) {
+        const mods = ["listening", "reading", "writing", "speaking"];
+        const badges = [];
+        mods.forEach(m => {
+          const ids = Array.isArray(modulesObj?.[m]) ? modulesObj[m] : [];
+          if (!ids.length) return;
+          const catalogList = batchCatalogCache?.[m] || [];
+          const labels = ids.map(id => {
+            const found = catalogList.find(t => t.id === id);
+            return found ? `#${found.index + 1}` : id;
+          });
+          badges.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100 text-[11px] font-semibold capitalize">${m}: ${ids.length} (${batchEsc(labels.join(", "))})</span>`);
+        });
+        return badges.length ? badges.join(" ") : `<span class="text-gray-400 text-xs">No tests</span>`;
+      }
+
+      async function executeBulkBatchGrant({ courseName, presetKey, modulesPayload, validEmails, expiresAtTs }) {
+        const batchId = `batch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const adminEmail = auth.currentUser?.email || "admin";
+        const grantedAtTs = Timestamp.now();
+
+        const grantPayload = {
+          batchId,
+          courseName,
+          presetKey,
+          modules: modulesPayload,
+          grantedAt: grantedAtTs,
+          expiresAt: expiresAtTs || null,
+          grantedBy: adminEmail
+        };
+
+        await setDoc(doc(db, "artifacts", appId, "public", "data", "courseBatches", batchId), {
+          ...grantPayload,
+          emails: validEmails,
+          emailCount: validEmails.length,
+          status: "active"
+        });
+
+        const map = batchKnownUsersMap || new Map();
+        const submitBtn = document.getElementById("batch-assign-submit-btn");
+        const CHUNK_SIZE = 180;
+
+        for (let i = 0; i < validEmails.length; i += CHUNK_SIZE) {
+          const chunk = validEmails.slice(i, i + CHUNK_SIZE);
+          if (submitBtn) {
+            submitBtn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Saving ${Math.min(i + chunk.length, validEmails.length)} / ${validEmails.length}...`;
+          }
+          const wb = writeBatch(db);
+          chunk.forEach(email => {
+            const matchedUid = map.get(email)?.uid || null;
+            const grantDocRef = doc(db, "artifacts", appId, "public", "data", "emailTestGrants", email);
+            const docData = {
+              email,
+              updatedAt: Timestamp.now(),
+              grants: { [batchId]: grantPayload }
+            };
+            if (matchedUid) {
+              docData.userId = matchedUid;
+              const statsRef = doc(db, "artifacts", appId, "users", matchedUid, "gameStats", "summary");
+              wb.set(statsRef, {
+                customCourseGrants: { [batchId]: grantPayload }
+              }, { merge: true });
+            }
+            wb.set(grantDocRef, docData, { merge: true });
+          });
+          await wb.commit();
+        }
+
+        try {
+          if (typeof window.logAdminAction === "function") {
+            await window.logAdminAction("GRANT", "COURSE_BATCH", batchId, `Assigned "${courseName}" to ${validEmails.length} student(s)`);
+          }
+        } catch (e) {}
+
+        const textarea = document.getElementById("batch-emails-input");
+        if (textarea) textarea.value = "";
+        updateBatchEmailAnalyzer();
+        await loadBatchDirectory();
+        showMessage(`Successfully assigned tests to ${validEmails.length} student(s) in "${courseName}"!`);
+      }
+
+      async function loadBatchDirectory() {
+        const listEl = document.getElementById("batch-directory-list");
+        if (!listEl) return;
+        listEl.innerHTML = `<div class="text-center py-8 text-xs text-gray-400"><i class="fas fa-spinner fa-spin mr-1"></i> Loading batches...</div>`;
+
+        try {
+          const q = query(collection(db, "artifacts", appId, "public", "data", "courseBatches"), orderBy("grantedAt", "desc"), limit(100));
+          const snap = await getDocs(q);
+          batchDirectoryList = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          renderBatchDirectoryRows();
+        } catch (err) {
+          console.error("Error loading courseBatches:", err);
+          listEl.innerHTML = `<div class="text-center py-6 text-xs text-red-600">Failed to load batches: ${batchEsc(err.message)}</div>`;
+        }
+      }
+
+      function renderBatchDirectoryRows() {
+        const listEl = document.getElementById("batch-directory-list");
+        if (!listEl) return;
+        const searchVal = (document.getElementById("batch-directory-search")?.value || "").toLowerCase().trim();
+
+        const filtered = batchDirectoryList.filter(b => {
+          if (!searchVal) return true;
+          const nameMatch = String(b.courseName || "").toLowerCase().includes(searchVal);
+          const adminMatch = String(b.grantedBy || "").toLowerCase().includes(searchVal);
+          const emailMatch = Array.isArray(b.emails) && b.emails.some(em => String(em).toLowerCase().includes(searchVal));
+          return nameMatch || adminMatch || emailMatch;
+        });
+
+        if (!filtered.length) {
+          listEl.innerHTML = `<div class="text-center py-8 text-xs text-gray-400 bg-gray-50 rounded-xl border border-dashed border-gray-200">No course batches found matching your filter.</div>`;
+          return;
+        }
+
+        listEl.innerHTML = filtered.map(b => {
+          const expired = batchIsExpired(b.expiresAt);
+          const count = Array.isArray(b.emails) ? b.emails.length : (b.emailCount || 0);
+          return `
+            <div class="p-4 rounded-xl border border-gray-200 hover:border-gray-300 bg-gray-50/40 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div class="space-y-1.5 min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-sm font-bold text-gray-800">${batchEsc(b.courseName || "Untitled Batch")}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    expired ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"
+                  }">${expired ? "Expired" : (b.expiresAt ? "Expires " + batchFormatTs(b.expiresAt) : "No Expiry")}</span>
+                  <span class="px-2 py-0.5 rounded-full bg-gray-200/70 text-gray-700 text-[10px] font-semibold">
+                    <i class="fas fa-users mr-1"></i>${count} Student${count === 1 ? "" : "s"}
+                  </span>
+                </div>
+                <div class="flex flex-wrap gap-1">${formatModulesSummaryHtml(b.modules)}</div>
+                <div class="text-[11px] text-gray-400">
+                  Created ${batchFormatTs(b.grantedAt)} by ${batchEsc(b.grantedBy || "admin")} • ID: <span class="font-mono">${batchEsc(b.id)}</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button type="button" data-manage-batch="${batchEsc(b.id)}" class="px-3 py-1.5 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-semibold transition-colors">
+                  <i class="fas fa-sliders-h mr-1"></i> Manage Batch
+                </button>
+                <button type="button" data-revoke-batch="${batchEsc(b.id)}" class="px-3 py-1.5 rounded-lg bg-white hover:bg-red-50 text-red-600 border border-red-200 text-xs font-semibold transition-colors">
+                  <i class="fas fa-trash-alt"></i>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+
+      async function revokeEntireBatch(batchId) {
+        const batchObj = batchDirectoryList.find(b => b.id === batchId);
+        if (!batchObj) return;
+        const emails = Array.isArray(batchObj.emails) ? batchObj.emails : [];
+        const map = batchKnownUsersMap || new Map();
+
+        const CHUNK = 25;
+        for (let i = 0; i < emails.length; i += CHUNK) {
+          const chunk = emails.slice(i, i + CHUNK);
+          await Promise.all(chunk.map(async email => {
+            try {
+              await updateDoc(doc(db, "artifacts", appId, "public", "data", "emailTestGrants", email), {
+                [`grants.${batchId}`]: deleteField(),
+                updatedAt: Timestamp.now()
+              });
+            } catch (e) {}
+
+            const uid = map.get(email)?.uid;
+            if (uid) {
+              try {
+                await updateDoc(doc(db, "artifacts", appId, "users", uid, "gameStats", "summary"), {
+                  [`customCourseGrants.${batchId}`]: deleteField()
+                });
+              } catch (e) {}
+            }
+          }));
+        }
+
+        await deleteDoc(doc(db, "artifacts", appId, "public", "data", "courseBatches", batchId));
+
+        try {
+          if (typeof window.logAdminAction === "function") {
+            await window.logAdminAction("REVOKE", "COURSE_BATCH", batchId, `Revoked batch "${batchObj.courseName}" (${emails.length} students)`);
+          }
+        } catch (e) {}
+
+        if (batchCurrentManageId === batchId) {
+          document.getElementById("batch-manage-modal")?.classList.add("hidden");
+          batchCurrentManageId = null;
+        }
+        await loadBatchDirectory();
+        showMessage(`Batch "${batchObj.courseName}" revoked successfully.`);
+      }
+
+      function openManageBatchModal(batchId) {
+        const batchObj = batchDirectoryList.find(b => b.id === batchId);
+        if (!batchObj) return;
+        batchCurrentManageId = batchId;
+
+        document.getElementById("batch-manage-title").textContent = batchObj.courseName || "Manage Batch";
+        document.getElementById("batch-manage-subtitle").textContent = `Batch ID: ${batchId} • Created ${batchFormatTs(batchObj.grantedAt)}`;
+        document.getElementById("batch-manage-tests").innerHTML = formatModulesSummaryHtml(batchObj.modules);
+        document.getElementById("batch-manage-add-emails").value = "";
+        document.getElementById("batch-manage-student-filter").value = "";
+
+        const expSelect = document.getElementById("batch-manage-expiry-select");
+        const expDate = document.getElementById("batch-manage-exact-date");
+        expSelect.value = batchObj.expiresAt ? "exact_date" : "unlimited";
+        if (batchObj.expiresAt) {
+          const ms = typeof batchObj.expiresAt.toMillis === "function" ? batchObj.expiresAt.toMillis() : (batchObj.expiresAt.seconds * 1000);
+          const dt = new Date(ms);
+          expDate.value = dt.toISOString().split("T")[0];
+          expDate.classList.remove("hidden");
+        } else {
+          expDate.classList.add("hidden");
+        }
+
+        renderManageBatchStudentsList();
+        document.getElementById("batch-manage-modal").classList.remove("hidden");
+      }
+
+      function renderManageBatchStudentsList() {
+        const batchObj = batchDirectoryList.find(b => b.id === batchCurrentManageId);
+        if (!batchObj) return;
+        const emails = Array.isArray(batchObj.emails) ? batchObj.emails : [];
+        const filterText = (document.getElementById("batch-manage-student-filter")?.value || "").toLowerCase().trim();
+        const filtered = emails.filter(em => !filterText || em.includes(filterText));
+        const map = batchKnownUsersMap || new Map();
+
+        document.getElementById("batch-manage-student-count").textContent = String(emails.length);
+        const container = document.getElementById("batch-manage-student-list");
+        if (!filtered.length) {
+          container.innerHTML = `<div class="p-4 text-center text-xs text-gray-400">No students found.</div>`;
+          return;
+        }
+
+        container.innerHTML = filtered.map(email => {
+          const known = map.get(email);
+          return `
+            <div class="px-3 py-2 flex items-center justify-between gap-2 hover:bg-gray-50">
+              <div class="min-w-0 flex items-center gap-2">
+                <span class="text-xs font-mono text-gray-700 truncate">${batchEsc(email)}</span>
+                ${known?.uid
+                  ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-semibold">Registered</span>`
+                  : `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-semibold">Pending</span>`}
+              </div>
+              <button type="button" data-remove-batch-email="${batchEsc(email)}" class="text-xs text-red-600 hover:text-red-700 px-2 py-1 rounded hover:bg-red-50 font-semibold shrink-0">
+                Remove
+              </button>
+            </div>
+          `;
+        }).join("");
+      }
+
+      async function lookupSingleEmailGrant() {
+        const input = document.getElementById("batch-lookup-email");
+        const resultBox = document.getElementById("batch-lookup-result");
+        if (!input || !resultBox) return;
+        const email = input.value.toLowerCase().trim();
+        if (!email || !email.includes("@") || email.includes("/")) {
+          showMessage("Enter a valid student email.");
+          return;
+        }
+
+        resultBox.classList.remove("hidden");
+        resultBox.innerHTML = `<div class="p-3 rounded-xl bg-gray-50 text-xs text-gray-500"><i class="fas fa-spinner fa-spin mr-1"></i> Checking ${batchEsc(email)}...</div>`;
+
+        try {
+          const snap = await getDoc(doc(db, "artifacts", appId, "public", "data", "emailTestGrants", email));
+          if (!snap.exists()) {
+            resultBox.innerHTML = `<div class="p-3 rounded-xl bg-gray-50 border border-gray-200 text-xs text-gray-600">No course/batch test grants found for <strong>${batchEsc(email)}</strong>.</div>`;
+            return;
+          }
+          const data = snap.data() || {};
+          const grantsObj = data.grants || {};
+          const grantList = Object.values(grantsObj);
+          if (!grantList.length) {
+            resultBox.innerHTML = `<div class="p-3 rounded-xl bg-gray-50 border border-gray-200 text-xs text-gray-600">No active batch grants found for <strong>${batchEsc(email)}</strong>.</div>`;
+            return;
+          }
+
+          resultBox.innerHTML = `
+            <div class="p-3 rounded-xl bg-indigo-50/40 border border-indigo-200 space-y-2">
+              <div class="text-xs font-bold text-gray-800">Grants for <span class="font-mono text-indigo-700">${batchEsc(email)}</span></div>
+              ${grantList.map(g => `
+                <div class="p-2.5 rounded-lg bg-white border border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div class="space-y-1">
+                    <div class="text-xs font-bold text-gray-800">${batchEsc(g.courseName || g.batchId)}
+                      <span class="ml-1.5 text-[10px] font-semibold ${batchIsExpired(g.expiresAt) ? "text-red-600" : "text-emerald-600"}">
+                        (${batchIsExpired(g.expiresAt) ? "Expired" : batchFormatTs(g.expiresAt)})
+                      </span>
+                    </div>
+                    <div class="flex flex-wrap gap-1">${formatModulesSummaryHtml(g.modules)}</div>
+                  </div>
+                  <button type="button" data-lookup-remove-email="${batchEsc(email)}" data-lookup-remove-batch="${batchEsc(g.batchId)}" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold border border-red-200 shrink-0">
+                    Remove Grant
+                  </button>
+                </div>
+              `).join("")}
+            </div>
+          `;
+        } catch (err) {
+          resultBox.innerHTML = `<div class="p-3 rounded-xl bg-red-50 text-xs text-red-700">Lookup error: ${batchEsc(err.message)}</div>`;
+        }
+      }
+
+      async function renderBatchTestAccess() {
+        await Promise.all([ensureBatchTestCatalog(), ensureKnownUsersEmailMap()]);
+        if (batchCatalogFallbackUsed) {
+          document.getElementById("batch-catalog-warning")?.classList.remove("hidden");
+        }
+
+        applyCoursePreset(batchCurrentPreset || "writing-batch");
+        updateBatchEmailAnalyzer();
+        loadBatchDirectory();
+
+        document.getElementById("batch-refresh-all-btn")?.addEventListener("click", async () => {
+          await Promise.all([ensureBatchTestCatalog(true), ensureKnownUsersEmailMap(true)]);
+          renderBatchModuleSelector();
+          updateBatchEmailAnalyzer();
+          await loadBatchDirectory();
+          showMessage("Test catalog and student directory synced successfully!");
+        });
+
+        document.getElementById("batch-preset-buttons")?.addEventListener("click", (e) => {
+          const btn = e.target.closest(".batch-preset-btn");
+          if (btn) applyCoursePreset(btn.dataset.preset);
+        });
+
+        document.getElementById("batch-expiry-select")?.addEventListener("change", (e) => {
+          const val = e.target.value;
+          document.getElementById("batch-custom-days-wrap")?.classList.toggle("hidden", val !== "custom_days");
+          document.getElementById("batch-exact-date-wrap")?.classList.toggle("hidden", val !== "exact_date");
+        });
+
+        document.getElementById("batch-module-tabs")?.addEventListener("click", (e) => {
+          const tab = e.target.closest(".batch-mod-tab");
+          if (!tab) return;
+          batchActiveModuleTab = tab.dataset.moduleTab;
+          renderBatchModuleSelector();
+        });
+
+        document.getElementById("batch-module-quick-actions")?.addEventListener("click", (e) => {
+          const btn = e.target.closest("button[data-qsel]");
+          if (!btn) return;
+          const mode = btn.dataset.qsel;
+          const list = batchCatalogCache?.[batchActiveModuleTab] || [];
+          const set = batchSelectedTests[batchActiveModuleTab];
+          set.clear();
+          if (mode === "last1" && list.length) set.add(list[list.length - 1].id);
+          else if (mode === "first2") list.slice(0, 2).forEach(t => set.add(t.id));
+          else if (mode === "paid2") (list.length >= 3 ? list.slice(1, 3) : list.slice(0, 2)).forEach(t => set.add(t.id));
+          else if (mode === "first3") list.slice(0, 3).forEach(t => set.add(t.id));
+          else if (mode === "paid3") (list.length >= 4 ? list.slice(1, 4) : list.slice(0, 3)).forEach(t => set.add(t.id));
+          else if (mode === "last2") list.slice(-2).forEach(t => set.add(t.id));
+          else if (mode === "last3") list.slice(-3).forEach(t => set.add(t.id));
+          else if (mode === "all") list.forEach(t => set.add(t.id));
+          renderBatchModuleSelector();
+        });
+
+        document.getElementById("batch-tests-grid")?.addEventListener("change", (e) => {
+          const cb = e.target.closest(".batch-test-checkbox");
+          if (!cb) return;
+          const mod = cb.dataset.module;
+          const id = cb.dataset.testId;
+          if (cb.checked) batchSelectedTests[mod].add(id);
+          else batchSelectedTests[mod].delete(id);
+          renderBatchModuleSelector();
+        });
+
+        document.getElementById("batch-add-custom-id-btn")?.addEventListener("click", () => {
+          const input = document.getElementById("batch-custom-test-id");
+          const id = (input?.value || "").trim();
+          if (!id) return;
+          batchSelectedTests[batchActiveModuleTab].add(id);
+          input.value = "";
+          renderBatchModuleSelector();
+        });
+
+        document.getElementById("batch-clear-tests-btn")?.addEventListener("click", () => {
+          ["listening", "reading", "writing", "speaking"].forEach(m => batchSelectedTests[m].clear());
+          renderBatchModuleSelector();
+        });
+
+        document.getElementById("batch-emails-input")?.addEventListener("input", updateBatchEmailAnalyzer);
+
+        document.getElementById("batch-clear-emails-btn")?.addEventListener("click", () => {
+          const ta = document.getElementById("batch-emails-input");
+          if (ta) ta.value = "";
+          updateBatchEmailAnalyzer();
+        });
+
+        document.getElementById("batch-csv-upload")?.addEventListener("change", (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            const text = String(ev.target?.result || "");
+            const matches = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [];
+            if (!matches.length) {
+              showMessage("No email addresses found inside this file.");
+              return;
+            }
+            const ta = document.getElementById("batch-emails-input");
+            const existing = ta.value.trim();
+            ta.value = existing ? (existing + "\n" + matches.join("\n")) : matches.join("\n");
+            updateBatchEmailAnalyzer();
+            showMessage(`Imported ${matches.length} email(s) from file!`);
+          };
+          reader.readAsText(file);
+          e.target.value = "";
+        });
+
+        document.getElementById("batch-assign-submit-btn")?.addEventListener("click", () => {
+          const courseName = (document.getElementById("batch-course-name")?.value || "").trim();
+          if (!courseName) {
+            showMessage("Please enter a Course / Batch Name.");
+            document.getElementById("batch-course-name")?.focus();
+            return;
+          }
+
+          const modulesPayload = {
+            listening: Array.from(batchSelectedTests.listening),
+            reading: Array.from(batchSelectedTests.reading),
+            writing: Array.from(batchSelectedTests.writing),
+            speaking: Array.from(batchSelectedTests.speaking)
+          };
+          const totalSelectedTests = Object.values(modulesPayload).reduce((s, arr) => s + arr.length, 0);
+          if (!totalSelectedTests) {
+            showMessage("Please select at least 1 mock test to unlock.");
+            return;
+          }
+
+          const parsed = parseBulkEmailInput(document.getElementById("batch-emails-input")?.value || "");
+          if (!parsed.valid.length) {
+            showMessage("Please paste at least 1 valid student email address.");
+            document.getElementById("batch-emails-input")?.focus();
+            return;
+          }
+
+          const expSel = document.getElementById("batch-expiry-select")?.value || "unlimited";
+          const customDays = document.getElementById("batch-custom-days")?.value;
+          const exactDate = document.getElementById("batch-exact-date")?.value;
+          if (expSel === "exact_date" && !exactDate) {
+            showMessage("Please pick an exact expiry date.");
+            return;
+          }
+          const expiresAtTs = resolveExpiryTimestamp(expSel, customDays, exactDate);
+
+          const map = batchKnownUsersMap || new Map();
+          const regCount = parsed.valid.filter(em => map.get(em)?.uid).length;
+          const pendCount = parsed.valid.length - regCount;
+
+          openBatchConfirmModal({
+            title: "Confirm Bulk Course Test Assignment",
+            confirmLabel: `Assign to ${parsed.valid.length} Student(s)`,
+            html: `
+              <div class="bg-gray-50 rounded-xl p-3 border border-gray-200 space-y-2">
+                <div><span class="font-bold text-gray-700">Course / Batch:</span> ${batchEsc(courseName)}</div>
+                <div><span class="font-bold text-gray-700">Validity:</span> ${expiresAtTs ? batchFormatTs(expiresAtTs) : "No Expiry (Unlimited)"}</div>
+                <div><span class="font-bold text-gray-700">Tests to Unlock:</span><div class="mt-1 flex flex-wrap gap-1">${formatModulesSummaryHtml(modulesPayload)}</div></div>
+              </div>
+              <div class="bg-emerald-50 rounded-xl p-3 border border-emerald-200 space-y-1">
+                <div class="font-bold text-emerald-900">Target Students: ${parsed.valid.length} Valid Email(s)</div>
+                <div class="text-[11px] text-emerald-800">${regCount} already registered • ${pendCount} pending sign-up (auto-unlock on login)</div>
+              </div>
+            `,
+            onConfirm: async () => {
+              const btn = document.getElementById("batch-assign-submit-btn");
+              if (btn) btn.disabled = true;
+              try {
+                await executeBulkBatchGrant({
+                  courseName,
+                  presetKey: batchCurrentPreset,
+                  modulesPayload,
+                  validEmails: parsed.valid,
+                  expiresAtTs
+                });
+              } finally {
+                if (btn) {
+                  btn.disabled = false;
+                  btn.innerHTML = `<i class="fas fa-paper-plane"></i> Review &amp; Assign Tests to Batch`;
+                }
+              }
+            }
+          });
+        });
+
+        document.getElementById("batch-lookup-btn")?.addEventListener("click", lookupSingleEmailGrant);
+        document.getElementById("batch-lookup-email")?.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); lookupSingleEmailGrant(); }
+        });
+        document.getElementById("batch-lookup-result")?.addEventListener("click", (e) => {
+          const btn = e.target.closest("button[data-lookup-remove-email]");
+          if (!btn) return;
+          const email = btn.dataset.lookupRemoveEmail;
+          const batchId = btn.dataset.lookupRemoveBatch;
+          openBatchConfirmModal({
+            title: "Remove Grant from Student",
+            confirmLabel: "Remove Grant",
+            confirmClass: "px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold",
+            html: `<p>Remove batch grant <strong class="font-mono">${batchEsc(batchId)}</strong> from <strong>${batchEsc(email)}</strong>?</p>`,
+            onConfirm: async () => {
+              try {
+                await updateDoc(doc(db, "artifacts", appId, "public", "data", "emailTestGrants", email), {
+                  [`grants.${batchId}`]: deleteField(),
+                  updatedAt: Timestamp.now()
+                });
+              } catch (err) {}
+              const uid = batchKnownUsersMap?.get(email)?.uid;
+              if (uid) {
+                try {
+                  await updateDoc(doc(db, "artifacts", appId, "users", uid, "gameStats", "summary"), {
+                    [`customCourseGrants.${batchId}`]: deleteField()
+                  });
+                } catch (err) {}
+              }
+              const batchObj = batchDirectoryList.find(b => b.id === batchId);
+              if (batchObj && Array.isArray(batchObj.emails)) {
+                const updatedEmails = batchObj.emails.filter(x => x !== email);
+                try {
+                  await updateDoc(doc(db, "artifacts", appId, "public", "data", "courseBatches", batchId), {
+                    emails: updatedEmails,
+                    emailCount: updatedEmails.length
+                  });
+                } catch (err) {}
+              }
+              await lookupSingleEmailGrant();
+              await loadBatchDirectory();
+              showMessage(`Removed grant from ${email}.`);
+            }
+          });
+        });
+
+        document.getElementById("batch-directory-search")?.addEventListener("input", renderBatchDirectoryRows);
+        document.getElementById("batch-directory-refresh-btn")?.addEventListener("click", loadBatchDirectory);
+
+        document.getElementById("batch-directory-list")?.addEventListener("click", (e) => {
+          const manageBtn = e.target.closest("button[data-manage-batch]");
+          if (manageBtn) {
+            openManageBatchModal(manageBtn.dataset.manageBatch);
+            return;
+          }
+          const revokeBtn = e.target.closest("button[data-revoke-batch]");
+          if (revokeBtn) {
+            const bId = revokeBtn.dataset.revokeBatch;
+            const bObj = batchDirectoryList.find(b => b.id === bId);
+            openBatchConfirmModal({
+              title: "Revoke Entire Course Batch",
+              confirmLabel: "Yes, Revoke Batch",
+              confirmClass: "px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold",
+              html: `<p>Are you sure you want to revoke <strong>${batchEsc(bObj?.courseName || bId)}</strong>? All <strong>${bObj?.emails?.length || 0}</strong> students in this batch will immediately lose access to its tests.</p>`,
+              onConfirm: () => revokeEntireBatch(bId)
+            });
+          }
+        });
+
+        const closeManageModal = () => {
+          document.getElementById("batch-manage-modal")?.classList.add("hidden");
+          batchCurrentManageId = null;
+        };
+        document.getElementById("batch-manage-close")?.addEventListener("click", closeManageModal);
+        document.getElementById("batch-manage-done-btn")?.addEventListener("click", closeManageModal);
+
+        document.getElementById("batch-manage-expiry-select")?.addEventListener("change", (e) => {
+          document.getElementById("batch-manage-exact-date")?.classList.toggle("hidden", e.target.value !== "exact_date");
+        });
+
+        document.getElementById("batch-manage-student-filter")?.addEventListener("input", renderManageBatchStudentsList);
+
+        document.getElementById("batch-manage-save-expiry-btn")?.addEventListener("click", async () => {
+          const batchObj = batchDirectoryList.find(b => b.id === batchCurrentManageId);
+          if (!batchObj) return;
+          const sel = document.getElementById("batch-manage-expiry-select").value;
+          const dtVal = document.getElementById("batch-manage-exact-date").value;
+          if (sel === "exact_date" && !dtVal) {
+            showMessage("Pick an exact expiry date first.");
+            return;
+          }
+          const newExp = resolveExpiryTimestamp(sel, null, dtVal);
+          const btn = document.getElementById("batch-manage-save-expiry-btn");
+          btn.disabled = true;
+          btn.textContent = "Updating...";
+          try {
+            await updateDoc(doc(db, "artifacts", appId, "public", "data", "courseBatches", batchObj.id), { expiresAt: newExp || null });
+            const emails = Array.isArray(batchObj.emails) ? batchObj.emails : [];
+            const map = batchKnownUsersMap || new Map();
+            for (let i = 0; i < emails.length; i += 25) {
+              await Promise.all(emails.slice(i, i + 25).map(async email => {
+                try {
+                  await updateDoc(doc(db, "artifacts", appId, "public", "data", "emailTestGrants", email), {
+                    [`grants.${batchObj.id}.expiresAt`]: newExp || null,
+                    updatedAt: Timestamp.now()
+                  });
+                } catch (e) {}
+                const uid = map.get(email)?.uid;
+                if (uid) {
+                  try {
+                    await updateDoc(doc(db, "artifacts", appId, "users", uid, "gameStats", "summary"), {
+                      [`customCourseGrants.${batchObj.id}.expiresAt`]: newExp || null
+                    });
+                  } catch (e) {}
+                }
+              }));
+            }
+            batchObj.expiresAt = newExp || null;
+            renderBatchDirectoryRows();
+            showMessage("Batch expiry updated!");
+          } catch (err) {
+            showMessage("Error updating expiry: " + err.message);
+          } finally {
+            btn.disabled = false;
+            btn.textContent = "Update Expiry";
+          }
+        });
+
+        document.getElementById("batch-manage-add-emails-btn")?.addEventListener("click", async () => {
+          const batchObj = batchDirectoryList.find(b => b.id === batchCurrentManageId);
+          if (!batchObj) return;
+          const raw = document.getElementById("batch-manage-add-emails")?.value || "";
+          const parsed = parseBulkEmailInput(raw);
+          if (!parsed.valid.length) {
+            showMessage("Enter at least 1 valid email to add.");
+            return;
+          }
+          const existingSet = new Set(batchObj.emails || []);
+          const newEmails = parsed.valid.filter(em => !existingSet.has(em));
+          if (!newEmails.length) {
+            showMessage("All entered emails are already in this batch.");
+            return;
+          }
+
+          const btn = document.getElementById("batch-manage-add-emails-btn");
+          btn.disabled = true;
+          try {
+            const grantPayload = {
+              batchId: batchObj.id,
+              courseName: batchObj.courseName,
+              presetKey: batchObj.presetKey || "custom",
+              modules: batchObj.modules,
+              grantedAt: batchObj.grantedAt || Timestamp.now(),
+              expiresAt: batchObj.expiresAt || null,
+              grantedBy: auth.currentUser?.email || "admin"
+            };
+            const map = batchKnownUsersMap || new Map();
+            for (let i = 0; i < newEmails.length; i += 180) {
+              const wb = writeBatch(db);
+              newEmails.slice(i, i + 180).forEach(email => {
+                const uid = map.get(email)?.uid || null;
+                const grantData = { email, updatedAt: Timestamp.now(), grants: { [batchObj.id]: grantPayload } };
+                if (uid) {
+                  grantData.userId = uid;
+                  wb.set(doc(db, "artifacts", appId, "users", uid, "gameStats", "summary"), {
+                    customCourseGrants: { [batchObj.id]: grantPayload }
+                  }, { merge: true });
+                }
+                wb.set(doc(db, "artifacts", appId, "public", "data", "emailTestGrants", email), grantData, { merge: true });
+              });
+              await wb.commit();
+            }
+
+            const updatedEmails = [...(batchObj.emails || []), ...newEmails];
+            await updateDoc(doc(db, "artifacts", appId, "public", "data", "courseBatches", batchObj.id), {
+              emails: updatedEmails,
+              emailCount: updatedEmails.length
+            });
+            batchObj.emails = updatedEmails;
+            batchObj.emailCount = updatedEmails.length;
+            document.getElementById("batch-manage-add-emails").value = "";
+            renderManageBatchStudentsList();
+            renderBatchDirectoryRows();
+            try {
+              if (typeof window.logAdminAction === "function") {
+                await window.logAdminAction("UPDATE", "COURSE_BATCH", batchObj.id, `Added ${newEmails.length} student(s) to "${batchObj.courseName}"`);
+              }
+            } catch (e) {}
+            showMessage(`Added ${newEmails.length} student(s) to batch!`);
+          } catch (err) {
+            showMessage("Failed to add students: " + err.message);
+          } finally {
+            btn.disabled = false;
+          }
+        });
+
+        document.getElementById("batch-manage-student-list")?.addEventListener("click", async (e) => {
+          const rmBtn = e.target.closest("button[data-remove-batch-email]");
+          if (!rmBtn) return;
+          const email = rmBtn.dataset.removeBatchEmail;
+          const batchObj = batchDirectoryList.find(b => b.id === batchCurrentManageId);
+          if (!batchObj) return;
+
+          rmBtn.disabled = true;
+          rmBtn.textContent = "...";
+          try {
+            try {
+              await updateDoc(doc(db, "artifacts", appId, "public", "data", "emailTestGrants", email), {
+                [`grants.${batchObj.id}`]: deleteField(),
+                updatedAt: Timestamp.now()
+              });
+            } catch (err) {}
+            const uid = batchKnownUsersMap?.get(email)?.uid;
+            if (uid) {
+              try {
+                await updateDoc(doc(db, "artifacts", appId, "users", uid, "gameStats", "summary"), {
+                  [`customCourseGrants.${batchObj.id}`]: deleteField()
+                });
+              } catch (err) {}
+            }
+            const updatedEmails = (batchObj.emails || []).filter(x => x !== email);
+            await updateDoc(doc(db, "artifacts", appId, "public", "data", "courseBatches", batchObj.id), {
+              emails: updatedEmails,
+              emailCount: updatedEmails.length
+            });
+            batchObj.emails = updatedEmails;
+            batchObj.emailCount = updatedEmails.length;
+            renderManageBatchStudentsList();
+            renderBatchDirectoryRows();
+            try {
+              if (typeof window.logAdminAction === "function") {
+                await window.logAdminAction("REVOKE", "COURSE_BATCH_STUDENT", batchObj.id, `Removed ${email} from "${batchObj.courseName}"`);
+              }
+            } catch (e) {}
+            showMessage(`Removed ${email} from batch.`);
+          } catch (err) {
+            showMessage("Error removing student: " + err.message);
+            rmBtn.disabled = false;
+            rmBtn.textContent = "Remove";
+          }
+        });
+
+        document.getElementById("batch-manage-revoke-btn")?.addEventListener("click", () => {
+          const bId = batchCurrentManageId;
+          const bObj = batchDirectoryList.find(b => b.id === bId);
+          if (!bId) return;
+          openBatchConfirmModal({
+            title: "Revoke Entire Course Batch",
+            confirmLabel: "Yes, Revoke Batch",
+            confirmClass: "px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold",
+            html: `<p>Revoke <strong>${batchEsc(bObj?.courseName || bId)}</strong> and remove test access from all <strong>${bObj?.emails?.length || 0}</strong> students?</p>`,
+            onConfirm: () => revokeEntireBatch(bId)
+          });
+        });
+      }
+      // ==========================================
+      // --- END: DEDICATED COURSE & BATCH BULK TEST ACCESS ---
       // ==========================================
 
       // --- WRITING SUBMISSIONS LOGIC ---
@@ -6767,7 +8359,7 @@ const WRITING_SUBMISSIONS_HTML = `
           case "writing-submissions":
             contentHtml = WRITING_SUBMISSIONS_HTML;
             break;
-         case "audit-logs":
+       case "audit-logs":
             contentHtml = AUDIT_LOGS_HTML;
             break;
           case "user-roles":
@@ -6775,6 +8367,9 @@ const WRITING_SUBMISSIONS_HTML = `
             break;
           case "student-hub":
             contentHtml = STUDENT_HUB_HTML;
+            break;
+          case "batch-test-access":
+            contentHtml = BATCH_TEST_ACCESS_HTML;
             break;
         }
         contentArea.innerHTML = contentHtml;
@@ -7283,9 +8878,10 @@ if (pageName === "premium-access") {
          });
             renderWritingSubmissions(writingSubmissionsCurrentFilters, writingSubmissionsCurrentPage, writingSubmissionsItemsPerPage);
           }
-        if (pageName === "audit-logs") renderAuditLogs(1);
+    if (pageName === "audit-logs") renderAuditLogs(1);
          if (pageName === "user-roles") renderRolePermissions();
          if (pageName === "student-hub") renderStudentHub();
+         if (pageName === "batch-test-access") renderBatchTestAccess();
         }, 0);
       };
 document.addEventListener("DOMContentLoaded", async () => {

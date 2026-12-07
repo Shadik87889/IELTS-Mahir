@@ -1758,6 +1758,11 @@
       let completedTestIds = [];
       let speakingSubmissionsMap = {}; // Global map to hold speaking submissions specifically
       let premiumGrantedAt = null;
+      let premiumExpiresAt = null;
+      let premiumUserSuspended = false;
+      let emailCourseGrants = {};
+      let emailGrantDocFetched = false;
+      let emailGrantSuspended = false;
 
       // Make functions globally available to inline HTML elements
       window.openSpeakingModal = (testId, testTitle) => {
@@ -1976,6 +1981,9 @@
       };
 
       async function fetchPremiumDetails(userId) {
+        premiumGrantedAt = null;
+        premiumExpiresAt = null;
+        premiumUserSuspended = false;
         if (!db || !userId) return;
         try {
           const appId =
@@ -1986,11 +1994,114 @@
             doc(db, `artifacts/${appId}/public/data/premiumUsers/${userId}`),
           );
           if (snap.exists()) {
-            premiumGrantedAt = snap.data().grantedAt;
+            const data = snap.data();
+            premiumGrantedAt = data.grantedAt || null;
+            premiumExpiresAt = data.expiresAt || null;
+            premiumUserSuspended = data.isSuspended === true;
           }
         } catch (e) {
           console.error("Error fetching premium details:", e);
         }
+      }
+
+      async function fetchEmailCourseGrants(user) {
+        emailCourseGrants = {};
+        emailGrantDocFetched = false;
+        emailGrantSuspended = false;
+        if (!db || !user || !user.email) return;
+        const cleanEmail = user.email.toLowerCase().trim();
+        if (!cleanEmail || cleanEmail.includes("/")) return;
+        try {
+          const appId =
+            typeof __app_id !== "undefined"
+              ? __app_id
+              : "ielts-mahir-community-forum";
+          const snap = await getDoc(
+            doc(
+              db,
+              `artifacts/${appId}/public/data/emailTestGrants/${cleanEmail}`,
+            ),
+          );
+          emailGrantDocFetched = true;
+          if (snap.exists()) {
+            const data = snap.data() || {};
+            emailGrantSuspended = data.isSuspended === true;
+            if (data.grants && typeof data.grants === "object") {
+              emailCourseGrants = data.grants;
+            }
+          }
+        } catch (e) {
+          console.warn("Error fetching email course grants:", e);
+        }
+      }
+
+      function toSafeMillis(ts) {
+        if (!ts) return 0;
+        if (typeof ts.toMillis === "function") return ts.toMillis();
+        if (ts.seconds) return ts.seconds * 1000;
+        const parsed = new Date(ts).getTime();
+        return Number.isNaN(parsed) ? 0 : parsed;
+      }
+
+      function getActiveModuleCourseAccess(moduleId) {
+        const unlockedIds = new Set();
+        const activeCourses = [];
+        const grantTimesById = {};
+        const now = Date.now();
+
+        if (
+          userGameStats.isSuspended === true ||
+          emailGrantSuspended ||
+          premiumUserSuspended
+        ) {
+          return { unlockedIds, activeCourses, grantTimesById };
+        }
+
+        const sourceGrants = emailGrantDocFetched
+          ? emailCourseGrants
+          : userGameStats.customCourseGrants || {};
+
+        Object.values(sourceGrants || {}).forEach((grant) => {
+          if (!grant || typeof grant !== "object") return;
+          const expMs = toSafeMillis(grant.expiresAt);
+          if (expMs > 0 && expMs <= now) return; // Skip expired batch grant
+
+          const modIds = grant.modules?.[moduleId];
+          if (Array.isArray(modIds) && modIds.length > 0) {
+            const gMs = toSafeMillis(grant.grantedAt);
+            modIds.forEach((rawId) => {
+              const id = String(rawId);
+              unlockedIds.add(id);
+              if (moduleId === "speaking") {
+                unlockedIds.add(id.replace("speaking-test-", "spk-test-"));
+              }
+              if (gMs > (grantTimesById[id] || 0)) {
+                grantTimesById[id] = gMs;
+              }
+            });
+            if (grant.courseName) activeCourses.push(grant.courseName);
+          }
+        });
+
+        return {
+          unlockedIds,
+          activeCourses: [...new Set(activeCourses)],
+          grantTimesById,
+        };
+      }
+
+      function isTestUnlockedByBatch(testId, testIdx, unlockedSet, moduleId) {
+        if (unlockedSet.has(String(testId))) return true;
+        if (typeof testIdx === "number" && testIdx >= 0) {
+          const num = testIdx + 1;
+          if (unlockedSet.has(`${moduleId}-${num}`)) return true;
+          if (unlockedSet.has(`${moduleId}-test-${num}`)) return true;
+          if (moduleId === "speaking") {
+            if (unlockedSet.has(`spk-test-${num}`)) return true;
+            if (unlockedSet.has(`speaking-test-${num}`)) return true;
+          }
+        }
+        return false;
       }
 
       let isStaffModerator = false;
@@ -2171,12 +2282,18 @@
               const data = doc.data();
               if (data.testId) {
                 const testTime = data.submittedAt || data.createdAt;
-                if (
-                  premiumGrantedAt &&
-                  testTime &&
-                  testTime.toMillis() < premiumGrantedAt.toMillis()
-                ) {
-                  return; // Ignored! Allow retake for this new package.
+                const testMs = toSafeMillis(testTime);
+                const premMs = toSafeMillis(premiumGrantedAt);
+                const batchAccess = getActiveModuleCourseAccess(moduleId);
+                const batchMs =
+                  batchAccess.grantTimesById[data.testId] ||
+                  batchAccess.grantTimesById[
+                    String(data.testId).replace("spk-test-", "speaking-test-")
+                  ] ||
+                  0;
+                const cutoffMs = Math.max(premMs, batchMs);
+                if (cutoffMs && testMs && testMs < cutoffMs) {
+                  return; // Ignored! Allow retake for this new package/batch.
                 }
                 speakingSubmissionsMap[data.testId] = data;
                 completedTestIds.push(data.testId);
@@ -2193,11 +2310,12 @@
               const data = doc.data();
               if (data.testId && !completedTestIds.includes(data.testId)) {
                 const testTime = data.submittedAt;
-                if (
-                  premiumGrantedAt &&
-                  testTime &&
-                  testTime.toMillis() < premiumGrantedAt.toMillis()
-                ) {
+                const testMs = toSafeMillis(testTime);
+                const premMs = toSafeMillis(premiumGrantedAt);
+                const batchAccess = getActiveModuleCourseAccess(moduleId);
+                const batchMs = batchAccess.grantTimesById[data.testId] || 0;
+                const cutoffMs = Math.max(premMs, batchMs);
+                if (cutoffMs && testMs && testMs < cutoffMs) {
                   return; // Ignored! Allow retake.
                 }
                 completedTestIds.push(data.testId);
@@ -2209,9 +2327,17 @@
               `artifacts/${appId}/users/${userId}/mockTestResults`,
             );
             const snap1 = await getDocs(resultsRef);
+            const batchAccess = getActiveModuleCourseAccess(moduleId);
+            const premMs = toSafeMillis(premiumGrantedAt);
             snap1.forEach((doc) => {
               const data = doc.data();
               if (data.testId && !completedTestIds.includes(data.testId)) {
+                const testMs = toSafeMillis(data.timestamp);
+                const batchMs = batchAccess.grantTimesById[data.testId] || 0;
+                const cutoffMs = Math.max(premMs, batchMs);
+                if (cutoffMs && testMs && testMs < cutoffMs) {
+                  return;
+                }
                 completedTestIds.push(data.testId);
               }
             });
@@ -2384,9 +2510,27 @@
               .toLowerCase()
               .trim(),
           );
-        let isPremiumUser = userGameStats.isPremium === true || isStaff;
         let pkg = userGameStats.premiumPackage || "";
-        let allowedTests = 1; // Free tier default
+        const rawPkgExpiry = userGameStats.expiresAt || premiumExpiresAt;
+        const pkgExpiryMs = toSafeMillis(rawPkgExpiry);
+        const isPackageExpired =
+          !isStaff &&
+          !pkg.includes("Lifetime") &&
+          pkgExpiryMs > 0 &&
+          pkgExpiryMs <= Date.now();
+        let isPremiumUser =
+          isStaff ||
+          (userGameStats.isPremium === true &&
+            userGameStats.isSuspended !== true &&
+            !premiumUserSuspended &&
+            !emailGrantSuspended &&
+            !isPackageExpired);
+
+        // Free tier: Reading = 1, Listening = 1, Writing = 0, Speaking = 0
+        let allowedTests =
+          currentModuleId === "reading" || currentModuleId === "listening"
+            ? 1
+            : 0;
 
         if (isStaff) {
           // MODERATOR / STAFF: Unlock 100% of all tests in every module!
@@ -2432,8 +2576,25 @@
           }
         }
 
+        // Course / Batch specific unlocked test IDs for this module
+        const moduleBatchAccess = getActiveModuleCourseAccess(currentModuleId);
+        const batchUnlockedSet = moduleBatchAccess.unlockedIds;
+
+        const accessibleTestsCount = isStaff
+          ? testsInThisModule.length
+          : testsInThisModule.filter(
+              (test, idx) =>
+                idx < allowedTests ||
+                isTestUnlockedByBatch(
+                  test.id,
+                  idx,
+                  batchUnlockedSet,
+                  currentModuleId,
+                ),
+            ).length;
+
         let premiumBannerHtml = "";
-        if (!isStaff && allowedTests < testsInThisModule.length) {
+        if (!isStaff && accessibleTestsCount < testsInThisModule.length) {
           premiumBannerHtml = `
             <div class="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 mt-8 mb-4 animate-fade-in-up">
                 <div class="bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500 rounded-2xl p-1 shadow-[0_10px_25px_rgba(245,158,11,0.3)] transform transition-transform hover:-translate-y-1">
@@ -2483,6 +2644,16 @@
               `;
           }
         }
+
+        const courseAccessPill =
+          moduleBatchAccess.activeCourses.length > 0
+            ? `<div class="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-emerald-500/20 border border-emerald-300/40 backdrop-blur-md opacity-0 animate-fade-in-up shadow-lg" style="animation-delay: 0.32s;">
+                <i class="fas fa-layer-group text-emerald-300 text-xs"></i>
+                <span class="text-xs sm:text-sm font-bold text-white">Course Access: ${moduleBatchAccess.activeCourses.join(
+                  ", ",
+                )}</span>
+             </div>`
+            : "";
 
         const userIdPill =
           authAppState.isAuthReady && authAppState.userId
@@ -2538,9 +2709,10 @@
                                 ${dynamicModuleDescription}
                             </p>
                             
-                            <div class="flex flex-wrap items-center justify-center md:justify-start gap-4 mt-6 sm:mt-8">
+                       <div class="flex flex-wrap items-center justify-center md:justify-start gap-4 mt-6 sm:mt-8">
                                 ${userIdPill}
                                 ${countdownHtml}
+                                ${courseAccessPill}
                             </div>
                         </div>
 
@@ -2612,10 +2784,16 @@
                 <!-- Premium Mock Test Modules Grid -->
                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 xl:gap-8 max-w-7xl mx-auto">
                     ${(() => {
-                      // We only show the tests they actually have access to
-                      const visibleTests = testsInThisModule.slice(
-                        0,
-                        allowedTests,
+                      // Show tests allowed by free tier / package OR granted specifically via Course Batch
+                      const visibleTests = testsInThisModule.filter(
+                        (test, idx) =>
+                          idx < allowedTests ||
+                          isTestUnlockedByBatch(
+                            test.id,
+                            idx,
+                            batchUnlockedSet,
+                            currentModuleId,
+                          ),
                       );
 
                       let cardsHtml = visibleTests
@@ -2807,7 +2985,10 @@
                           let isCompleted = completedTestIds.includes(test.id);
 
                           let totalQuestions = 0;
-                          if (test.moduleId === "writing") {
+                          if (
+                            currentModuleId === "writing" ||
+                            test.moduleId === "writing"
+                          ) {
                             totalQuestions = 2;
                           } else {
                             totalQuestions = test.sections.reduce(
@@ -3009,7 +3190,10 @@
                         .join("");
 
                       // Beautiful Premium Upgrade Card (Shown only if they don't have access to all tests)
-                      if (allowedTests < testsInThisModule.length) {
+                      if (
+                        !isStaff &&
+                        visibleTests.length < testsInThisModule.length
+                      ) {
                         cardsHtml += `
                               <a href="mock-test-packages" class="video-card group opacity-0 animate-fade-in-up stagger-3 flex flex-col h-full outline-none border-[3px] border-amber-400/60 shadow-[0_15px_40px_rgba(245,158,11,0.15)] relative overflow-hidden bg-gradient-to-b from-slate-900 to-[#0f172a]">
                                   <div class="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-10"></div>
@@ -3025,6 +3209,8 @@
                                           ${
                                             currentModuleId === "speaking"
                                               ? "Speaking Tests"
+                                              : currentModuleId === "writing"
+                                              ? "Writing Tests"
                                               : "Premium Tests"
                                           } <br/><span class="text-amber-400">Locked</span>
                                       </h3>
@@ -3033,6 +3219,11 @@
                                           ${
                                             currentModuleId === "speaking"
                                               ? "Get a Premium Package (Silver, Gold, or Platinum) to unlock authentic IELTS Speaking Tests with expert 1-on-1 evaluations."
+                                              : currentModuleId === "writing"
+                                              ? (isPremiumUser
+                                                  ? "Upgrade your plan"
+                                                  : "Get a Premium Package (or log in with your admitted Course Batch email)") +
+                                                " to unlock authentic IELTS Writing Tests with expert band evaluations."
                                               : (isPremiumUser
                                                   ? "Upgrade your plan"
                                                   : "Get a Premium Package") +
@@ -3058,9 +3249,12 @@
                     })()}
                 </div>
                 
-                ${(() => {
-                  if (allowedTests < testsInThisModule.length) {
-                    return `
+              ${(() => {
+                if (
+                  !isStaff &&
+                  accessibleTestsCount < testsInThisModule.length
+                ) {
+                  return `
                     <div class="mt-16 bg-white border border-slate-200 rounded-3xl p-8 sm:p-12 text-center shadow-xl relative overflow-hidden animate-fade-in-up stagger-4">
                         <div class="absolute top-0 right-0 w-64 h-64 bg-teal-500/10 rounded-full blur-[60px] pointer-events-none"></div>
                         <div class="absolute bottom-0 left-0 w-48 h-48 bg-indigo-500/10 rounded-full blur-[50px] pointer-events-none"></div>
@@ -3084,9 +3278,9 @@
                         </div>
                     </div>
                     `;
-                  }
-                  return "";
-                })()}
+                }
+                return "";
+              })()}
             </main>
         `;
 
@@ -3157,6 +3351,7 @@
                 await checkStaffStatus(user);
                 await fetchPremiumDetails(user.uid);
                 await fetchUserGameStats(user.uid);
+                await fetchEmailCourseGrants(user);
                 await fetchCompletedTests(user.uid, currentModuleId);
               } else {
                 isStaffModerator = false;
@@ -3164,6 +3359,17 @@
                 completedTestIds = [];
                 speakingSubmissionsMap = {};
                 premiumGrantedAt = null;
+                premiumExpiresAt = null;
+                premiumUserSuspended = false;
+                emailCourseGrants = {};
+                emailGrantDocFetched = false;
+                emailGrantSuspended = false;
+                userGameStats = {
+                  totalPoints: 0,
+                  level: 1,
+                  completedTests: [],
+                  isPremium: false,
+                };
               }
               // Always render the app so unauthenticated users can see the content
               renderApp();

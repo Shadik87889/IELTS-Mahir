@@ -1903,11 +1903,29 @@
       let currentTest = null;
       let totalQuestions = 0; // This will now represent total answerable slots
 
-      // Global variable to store when the premium package was granted
+      // Global variables for premium & course batch access
       let premiumGrantedAt = null;
+      let premiumExpiresAt = null;
+      let premiumUserSuspended = false;
+      let emailCourseGrants = {};
+      let emailGrantDocFetched = false;
+      let emailGrantSuspended = false;
 
-      // New function to fetch premium details
+      function toSafeGrantMillis(val) {
+        if (!val) return 0;
+        if (typeof val.toMillis === "function") return val.toMillis();
+        if (typeof val.getTime === "function") return val.getTime();
+        if (typeof val.seconds === "number") return val.seconds * 1000;
+        if (typeof val === "number") return val;
+        const parsed = new Date(val).getTime();
+        return Number.isNaN(parsed) ? 0 : parsed;
+      }
+
+      // Fetch premium details
       async function fetchPremiumDetails(userId) {
+        premiumGrantedAt = null;
+        premiumExpiresAt = null;
+        premiumUserSuspended = false;
         if (!db || !userId) return;
         try {
           const appId =
@@ -1918,11 +1936,101 @@
             doc(db, `artifacts/${appId}/public/data/premiumUsers/${userId}`),
           );
           if (snap.exists()) {
-            premiumGrantedAt = snap.data().grantedAt;
+            const pData = snap.data();
+            premiumGrantedAt = pData.grantedAt || null;
+            premiumExpiresAt = pData.expiresAt || null;
+            premiumUserSuspended = pData.isSuspended === true;
           }
         } catch (e) {
           console.error("Error fetching premium details:", e);
         }
+      }
+
+      // Fetch course / batch test grants by user email
+      async function fetchEmailCourseGrants(user) {
+        emailCourseGrants = {};
+        emailGrantDocFetched = false;
+        emailGrantSuspended = false;
+        if (!db || !user || !user.email) return;
+        const cleanEmail = user.email.toLowerCase().trim();
+        if (!cleanEmail || cleanEmail.includes("/")) return;
+        try {
+          const appId =
+            typeof __app_id !== "undefined"
+              ? __app_id
+              : "ielts-mahir-community-forum";
+          const snap = await getDoc(
+            doc(
+              db,
+              `artifacts/${appId}/public/data/emailTestGrants/${cleanEmail}`,
+            ),
+          );
+          emailGrantDocFetched = true;
+          if (snap.exists()) {
+            const data = snap.data() || {};
+            emailGrantSuspended = data.isSuspended === true;
+            if (data.grants && typeof data.grants === "object") {
+              emailCourseGrants = data.grants;
+            }
+          }
+        } catch (e) {
+          console.warn("Error fetching email course grants:", e);
+        }
+      }
+
+      function getActiveModuleCourseAccess(moduleId) {
+        const unlockedIds = new Set();
+        const grantTimesById = {};
+        const now = Date.now();
+
+        if (
+          testState.isSuspended === true ||
+          emailGrantSuspended ||
+          premiumUserSuspended
+        ) {
+          return { unlockedIds, grantTimesById };
+        }
+
+        const sourceGrants = emailGrantDocFetched
+          ? emailCourseGrants
+          : testState.customCourseGrants || {};
+
+        Object.values(sourceGrants || {}).forEach((grant) => {
+          if (!grant || typeof grant !== "object") return;
+          const expMs = toSafeGrantMillis(grant.expiresAt);
+          if (expMs > 0 && expMs <= now) return;
+
+          const modIds = grant.modules?.[moduleId];
+          if (Array.isArray(modIds) && modIds.length > 0) {
+            const gMs = toSafeGrantMillis(grant.grantedAt);
+            modIds.forEach((rawId) => {
+              const id = String(rawId);
+              unlockedIds.add(id);
+              if (moduleId === "speaking") {
+                unlockedIds.add(id.replace("speaking-test-", "spk-test-"));
+              }
+              if (gMs > (grantTimesById[id] || 0)) {
+                grantTimesById[id] = gMs;
+              }
+            });
+          }
+        });
+
+        return { unlockedIds, grantTimesById };
+      }
+
+      function isTestUnlockedByBatch(testId, testIdx, unlockedSet, moduleId) {
+        if (unlockedSet.has(String(testId))) return true;
+        if (typeof testIdx === "number" && testIdx >= 0) {
+          const num = testIdx + 1;
+          if (unlockedSet.has(`${moduleId}-${num}`)) return true;
+          if (unlockedSet.has(`${moduleId}-test-${num}`)) return true;
+          if (moduleId === "speaking") {
+            if (unlockedSet.has(`spk-test-${num}`)) return true;
+            if (unlockedSet.has(`speaking-test-${num}`)) return true;
+          }
+        }
+        return false;
       }
 
       // Test state encapsulated in an object
@@ -3669,7 +3777,7 @@
        * Fetches the user's specific mock test result from Firestore.
        * Uses safe timestamp extraction to eliminate composite index errors.
        */
-      async function fetchUserMockTestResult(userId, testId) {
+      async function fetchUserMockTestResult(userId, testId, testIdx = -1) {
         if (!db || !userId || !testId) return null;
         const appId =
           typeof __app_id !== "undefined"
@@ -3684,6 +3792,20 @@
           if (typeof val === "number") return val;
           return 0;
         };
+
+        const batchAccess = getActiveModuleCourseAccess(currentModuleId);
+        let batchCutoffMs = batchAccess.grantTimesById[String(testId)] || 0;
+        if (!batchCutoffMs && typeof testIdx === "number" && testIdx >= 0) {
+          const num = testIdx + 1;
+          batchCutoffMs =
+            batchAccess.grantTimesById[`${currentModuleId}-${num}`] ||
+            batchAccess.grantTimesById[`${currentModuleId}-test-${num}`] ||
+            0;
+        }
+        const effectiveCutoffMs = Math.max(
+          getSafeMillis(premiumGrantedAt),
+          batchCutoffMs,
+        );
 
         try {
           // 1. Check Writing Submissions Collection
@@ -3704,11 +3826,7 @@
               querySnapshot.forEach((docSnap) => {
                 const data = docSnap.data();
                 const timestamp = getSafeMillis(data.submittedAt);
-                if (
-                  premiumGrantedAt &&
-                  timestamp < getSafeMillis(premiumGrantedAt)
-                )
-                  return;
+                if (effectiveCutoffMs && timestamp < effectiveCutoffMs) return;
                 if (timestamp >= latestTimestamp) {
                   latestTimestamp = timestamp;
                   latestResult = { id: docSnap.id, ...data };
@@ -3732,11 +3850,7 @@
               querySnapshot.forEach((docSnap) => {
                 const data = docSnap.data();
                 const timestamp = getSafeMillis(data.timestamp);
-                if (
-                  premiumGrantedAt &&
-                  timestamp < getSafeMillis(premiumGrantedAt)
-                )
-                  return;
+                if (effectiveCutoffMs && timestamp < effectiveCutoffMs) return;
                 if (timestamp >= latestTimestamp) {
                   latestTimestamp = timestamp;
                   latestResult = { id: docSnap.id, ...data };
@@ -7385,12 +7499,12 @@
                 const testIndex = moduleTests.findIndex(
                   (t) => t.id === currentTestId,
                 );
-                // Premium logic starting from index 1 (Only the first test is free)
+                // Reading & Listening: first test (index 0) is free. Writing: all tests are premium.
                 testState.isPremiumTest =
-                  (currentModuleId === "reading" ||
-                    currentModuleId === "listening" ||
-                    currentModuleId === "writing") &&
-                  testIndex >= 1;
+                  currentModuleId === "writing" ||
+                  ((currentModuleId === "reading" ||
+                    currentModuleId === "listening") &&
+                    testIndex >= 1);
 
                 const scoreParam = urlParams.get("score");
                 const totalParam = urlParams.get("total");
@@ -7442,8 +7556,11 @@
 
                   auth.onAuthStateChanged(async (user) => {
                     if (user) {
-                      // Fetch premium granted date to handle retakes correctly
-                      await fetchPremiumDetails(user.uid);
+                      // Fetch premium details & course batch grants
+                      await Promise.all([
+                        fetchPremiumDetails(user.uid),
+                        fetchEmailCourseGrants(user),
+                      ]);
 
                       const appId =
                         typeof __app_id !== "undefined"
@@ -7453,14 +7570,31 @@
                         db,
                         `artifacts/${appId}/users/${user.uid}/gameStats/summary`,
                       );
+                      testState.isSuspended = false;
+                      testState.customCourseGrants = {};
                       try {
                         const docSnap = await getDoc(userStatsDocRef);
                         if (docSnap.exists()) {
                           const data = docSnap.data();
-                          if (data.isPremium === true) {
+                          const pkgStr = data.premiumPackage || "";
+                          const statsExpMs = toSafeGrantMillis(
+                            data.expiresAt || premiumExpiresAt,
+                          );
+                          const statsExpired =
+                            !pkgStr.includes("Lifetime") &&
+                            statsExpMs > 0 &&
+                            statsExpMs <= Date.now();
+                          testState.isSuspended = data.isSuspended === true;
+                          testState.customCourseGrants =
+                            data.customCourseGrants || {};
+
+                          if (
+                            data.isPremium === true &&
+                            !testState.isSuspended &&
+                            !statsExpired
+                          ) {
                             testState.isUserPremium = true;
-                            testState.premiumPackage =
-                              data.premiumPackage || "";
+                            testState.premiumPackage = pkgStr;
                           } else {
                             testState.isUserPremium = false;
                             testState.premiumPackage = "";
@@ -7476,38 +7610,36 @@
                         const premiumCheckSnap = await getDoc(premiumCheckRef);
                         if (premiumCheckSnap.exists()) {
                           const pData = premiumCheckSnap.data();
+                          if (pData.isSuspended === true) {
+                            testState.isSuspended = true;
+                            testState.isUserPremium = false;
+                            testState.premiumPackage = "";
+                          } else if (!testState.isSuspended) {
+                            let expMillis = toSafeGrantMillis(pData.expiresAt);
+                            if (
+                              pData.package &&
+                              pData.package.includes("Lifetime")
+                            )
+                              expMillis = Date.now() + 100000000;
 
-                          let expMillis = 0;
-                          if (pData.expiresAt) {
-                            expMillis =
-                              typeof pData.expiresAt.toMillis === "function"
-                                ? pData.expiresAt.toMillis()
-                                : pData.expiresAt.seconds * 1000 ||
-                                  new Date(pData.expiresAt).getTime();
-                          }
-                          if (
-                            pData.package &&
-                            pData.package.includes("Lifetime")
-                          )
-                            expMillis = Date.now() + 100000000;
+                            if (expMillis > Date.now()) {
+                              testState.isUserPremium = true;
+                              testState.premiumPackage =
+                                pData.package ||
+                                testState.premiumPackage ||
+                                "Custom Plan";
 
-                          if (expMillis > Date.now()) {
-                            testState.isUserPremium = true;
-                            testState.premiumPackage =
-                              pData.package ||
-                              testState.premiumPackage ||
-                              "Custom Plan";
-
-                            // Auto-heal the private doc silently
-                            setDoc(
-                              userStatsDocRef,
-                              {
-                                isPremium: true,
-                                premiumPackage: testState.premiumPackage,
-                                expiresAt: pData.expiresAt,
-                              },
-                              { merge: true },
-                            ).catch(() => {});
+                              // Auto-heal the private doc silently
+                              setDoc(
+                                userStatsDocRef,
+                                {
+                                  isPremium: true,
+                                  premiumPackage: testState.premiumPackage,
+                                  expiresAt: pData.expiresAt,
+                                },
+                                { merge: true },
+                              ).catch(() => {});
+                            }
                           }
                         }
                       } catch (e) {
@@ -7516,7 +7648,14 @@
                     } else {
                       testState.isUserPremium = false;
                       testState.premiumPackage = "";
+                      testState.isSuspended = false;
+                      testState.customCourseGrants = {};
                       premiumGrantedAt = null;
+                      premiumExpiresAt = null;
+                      premiumUserSuspended = false;
+                      emailCourseGrants = {};
+                      emailGrantDocFetched = false;
+                      emailGrantSuspended = false;
 
                       // Redirect unauthenticated users trying to take a test to the auth page
                       if (!window.location.pathname.endsWith("/auth")) {
@@ -7633,12 +7772,31 @@
                       testState.accessDenied = false;
                     }
 
+                    let moduleTests =
+                      currentModuleId === "writing"
+                        ? allWritingTests
+                        : allMockTests.filter(
+                            (t) => t.moduleId === currentModuleId,
+                          );
+                    let testIndex = moduleTests.findIndex(
+                      (t) => t.id === currentTestId,
+                    );
+                    if (testIndex === -1 && currentModuleId === "writing") {
+                      moduleTests = allMockTests.filter(
+                        (t) => t.moduleId === currentModuleId,
+                      );
+                      testIndex = moduleTests.findIndex(
+                        (t) => t.id === currentTestId,
+                      );
+                    }
+
                     // --- Enforce "Already Completed" Block ONLY for Regular Users ---
                     if (user && !isStaffModerator) {
                       try {
                         const existingResult = await fetchUserMockTestResult(
                           user.uid,
                           currentTestId,
+                          testIndex,
                         );
                         if (existingResult) {
                           testState.alreadyCompleted = true;
@@ -7654,21 +7812,23 @@
                       return; // STOP execution here
                     }
 
-                    // --- Advanced Premium Access Check based on Package Tier ---
-                    const moduleTests =
-                      currentModuleId === "writing"
-                        ? allWritingTests
-                        : allMockTests.filter(
-                            (t) => t.moduleId === currentModuleId,
-                          );
-                    const testIndex = moduleTests.findIndex(
-                      (t) => t.id === currentTestId,
-                    );
+                    // --- Advanced Premium & Course Batch Access Check ---
+                    const isAccountSuspended =
+                      !isStaffModerator &&
+                      (testState.isSuspended === true ||
+                        premiumUserSuspended ||
+                        emailGrantSuspended);
 
-                    let allowedTests = 1; // Default Free Tier Access (1 Test)
+                    // Free tier: Reading = 1, Listening = 1, Writing = 0, Speaking = 0
+                    let allowedTests =
+                      currentModuleId === "reading" ||
+                      currentModuleId === "listening"
+                        ? 1
+                        : 0;
+
                     if (isStaffModerator) {
                       allowedTests = 999; // Unlimited for moderators
-                    } else if (testState.isUserPremium) {
+                    } else if (!isAccountSuspended && testState.isUserPremium) {
                       const pkg = testState.premiumPackage || "";
                       if (
                         pkg.includes("Platinum") ||
@@ -7682,8 +7842,24 @@
                       else allowedTests = 16;
                     }
 
-                    // If the user tries to access a test index beyond their allowed limit, block them
-                    if (!isStaffModerator && testIndex >= allowedTests) {
+                    const moduleBatchAccess = getActiveModuleCourseAccess(
+                      currentModuleId,
+                    );
+                    const hasBatchAccess =
+                      !isAccountSuspended &&
+                      isTestUnlockedByBatch(
+                        currentTestId,
+                        testIndex,
+                        moduleBatchAccess.unlockedIds,
+                        currentModuleId,
+                      );
+
+                    // If the user tries to access a test not covered by tier or batch grant, block them
+                    if (
+                      !isStaffModerator &&
+                      (testIndex < 0 || testIndex >= allowedTests) &&
+                      !hasBatchAccess
+                    ) {
                       testState.accessDenied = true;
                       testState.isCheckingAuth = false;
                       renderApp(); // Render Locked Premium Screen
