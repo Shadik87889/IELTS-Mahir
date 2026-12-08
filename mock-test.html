@@ -44,6 +44,57 @@
         overflow: hidden; /* Prevent horizontal scroll */
       }
 
+      /* Full smooth page scrolling & clean header during Results/Feedback view */
+      body.results-view-active {
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        background-color: #f1f5f9;
+        height: auto !important;
+      }
+      body.results-view-active #app-header #timer-display-header,
+      body.results-view-active #app-header #header-submit-btn {
+        display: none !important;
+      }
+      body.results-view-active #app-header::after {
+        content: "Results & Performance Analysis";
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 13px;
+        font-weight: 700;
+        color: #0f172a;
+        letter-spacing: 0.02em;
+        background: #f1f5f9;
+        padding: 6px 14px;
+        border-radius: 9999px;
+        border: 1px solid #e2e8f0;
+        white-space: nowrap;
+      }
+      @media (max-width: 639px) {
+        body.results-view-active #app-header::after {
+          display: none;
+        }
+      }
+      .fb-ring-progress {
+        transition: stroke-dashoffset 1.1s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .fb-bar-fill {
+        transition: width 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      @media print {
+        body.results-view-active {
+          background: #ffffff !important;
+        }
+        #app-header,
+        #toast-container,
+        .fb-no-print {
+          display: none !important;
+        }
+        .fb-print-break {
+          break-inside: avoid;
+        }
+      }
+
       /* Custom font classes */
       .font-heading {
         font-family: "Open Sans", "Inter", sans-serif;
@@ -2757,22 +2808,15 @@
         let correctCount = 0;
         if (question.steps && question.steps.length > 0) {
           question.steps.forEach((step) => {
+            if (
+              step.questionNumber === undefined ||
+              step.questionNumber === null ||
+              step.questionNumber === ""
+            )
+              return;
             const questionId = `q${step.questionNumber}`;
             const userAnswer = userAnswers[questionId];
-            const correctAnswer = step.correctAnswer;
-            let isCorrect = false;
-
-            if (userAnswer && correctAnswer) {
-              if (Array.isArray(correctAnswer)) {
-                isCorrect = correctAnswer.some(
-                  (ans) => ans.toLowerCase() === userAnswer.toLowerCase(),
-                );
-              } else {
-                isCorrect =
-                  userAnswer.toLowerCase() === correctAnswer.toLowerCase();
-              }
-            }
-            if (isCorrect) {
+            if (isIeltsAnswerMatch(userAnswer, step.correctAnswer)) {
               correctCount++;
             }
           });
@@ -2791,24 +2835,23 @@
           return "";
         }
         return question.steps
+          .filter(
+            (step) =>
+              step.questionNumber !== undefined &&
+              step.questionNumber !== null &&
+              step.questionNumber !== "",
+          )
           .map((step) => {
             const questionId = `q${step.questionNumber}`;
             const userAnswerDisplay = userAnswers[questionId] || "Unattempted";
             const correctAnswer = step.correctAnswer;
-            let correctAnswerDisplay = "";
-            let isCorrect = false;
-
-            if (Array.isArray(correctAnswer)) {
-              correctAnswerDisplay = correctAnswer.join(" / ");
-              isCorrect = correctAnswer.some(
-                (ans) => ans.toLowerCase() === userAnswerDisplay.toLowerCase(),
-              );
-            } else {
-              correctAnswerDisplay = correctAnswer;
-              isCorrect =
-                userAnswerDisplay.toLowerCase() ===
-                correctAnswerDisplay.toLowerCase();
-            }
+            const correctAnswerDisplay = formatCorrectAnswerDisplay(
+              correctAnswer,
+            );
+            const isCorrect = isIeltsAnswerMatch(
+              userAnswerDisplay,
+              correctAnswer,
+            );
 
             const questionTextForDisplay = step.text.replace(
               /\[GAP\]/g,
@@ -3222,6 +3265,373 @@
           // Update word count for writing tasks
           // ... existing code ... -->
         }
+      }
+
+      // Immediately halt and unload test audio so it never plays in the background
+      function stopTestAudio() {
+        testState.audioStopped = true;
+        testState.audioCurrentTime = 0;
+        const audioPlayer = document.getElementById("test-audio-player");
+        if (audioPlayer) {
+          try {
+            audioPlayer.pause();
+            audioPlayer.currentTime = 0;
+            audioPlayer.removeAttribute("src");
+            audioPlayer.load();
+          } catch (e) {
+            console.warn("Audio cleanup:", e);
+          }
+        }
+      }
+      window.addEventListener("pagehide", stopTestAudio);
+
+      // --- Smart IELTS Answer Matching Engine ---
+      const IELTS_NUM_WORDS = {
+        "0": "zero",
+        "1": "one",
+        "2": "two",
+        "3": "three",
+        "4": "four",
+        "5": "five",
+        "6": "six",
+        "7": "seven",
+        "8": "eight",
+        "9": "nine",
+        "10": "ten",
+        "11": "eleven",
+        "12": "twelve",
+        "13": "thirteen",
+        "14": "fourteen",
+        "15": "fifteen",
+        "16": "sixteen",
+        "17": "seventeen",
+        "18": "eighteen",
+        "19": "nineteen",
+        "20": "twenty",
+        "30": "thirty",
+        "40": "forty",
+        "50": "fifty",
+        "60": "sixty",
+        "70": "seventy",
+        "80": "eighty",
+        "90": "ninety",
+        "100": "hundred",
+      };
+      const IELTS_WORD_TO_NUM = Object.fromEntries(
+        Object.entries(IELTS_NUM_WORDS).map(([k, v]) => [v, k]),
+      );
+      const IELTS_ORDINAL_MAP = {
+        "1st": "1",
+        first: "1",
+        "2nd": "2",
+        second: "2",
+        "3rd": "3",
+        third: "3",
+        "4th": "4",
+        fourth: "4",
+        "5th": "5",
+        fifth: "5",
+        "6th": "6",
+        sixth: "6",
+        "7th": "7",
+        seventh: "7",
+        "8th": "8",
+        eighth: "8",
+        "9th": "9",
+        ninth: "9",
+        "10th": "10",
+        tenth: "10",
+        "11th": "11",
+        eleventh: "11",
+        "12th": "12",
+        twelfth: "12",
+        "13th": "13",
+        thirteenth: "13",
+        "14th": "14",
+        fourteenth: "14",
+        "15th": "15",
+        fifteenth: "15",
+        "16th": "16",
+        sixteenth: "16",
+        "17th": "17",
+        seventeenth: "17",
+        "18th": "18",
+        eighteenth: "18",
+        "19th": "19",
+        nineteenth: "19",
+        "20th": "20",
+        twentieth: "20",
+        "21st": "21",
+        "22nd": "22",
+        "23rd": "23",
+        "24th": "24",
+        "25th": "25",
+        "26th": "26",
+        "27th": "27",
+        "28th": "28",
+        "29th": "29",
+        "30th": "30",
+        "31st": "31",
+      };
+      const IELTS_UK_US_MAP = {
+        grey: "gray",
+        colour: "color",
+        colours: "colors",
+        behaviour: "behavior",
+        behaviours: "behaviors",
+        centre: "center",
+        centres: "centers",
+        metre: "meter",
+        metres: "meters",
+        kilometre: "kilometer",
+        kilometres: "kilometers",
+        litre: "liter",
+        litres: "liters",
+        programme: "program",
+        programmes: "programs",
+        organisation: "organization",
+        organisations: "organizations",
+        organised: "organized",
+        analyse: "analyze",
+        analysed: "analyzed",
+        analysing: "analyzing",
+        realise: "realize",
+        realised: "realized",
+        practise: "practice",
+        recognise: "recognize",
+        recognised: "recognized",
+        summarise: "summarize",
+        utilize: "utilise",
+        specialised: "specialized",
+        labelled: "labeled",
+        cancelled: "canceled",
+        travelled: "traveled",
+        favourite: "favorite",
+        catalogue: "catalog",
+        neighbour: "neighbor",
+        neighbours: "neighbors",
+        defence: "defense",
+        offence: "offense",
+        theatre: "theater",
+        flavour: "flavor",
+        humour: "humor",
+        labour: "labor",
+        honour: "honor",
+        aging: "ageing",
+        focussed: "focused",
+      };
+
+      function canonicalizeIeltsWords(str) {
+        return str
+          .split(" ")
+          .map((w) => IELTS_UK_US_MAP[w] || w)
+          .join(" ");
+      }
+
+      function normalizeIeltsText(raw) {
+        let s = String(raw || "")
+          .toLowerCase()
+          .trim()
+          .replace(/[\u2018\u2019]/g, "'")
+          .replace(/[\u201C\u201D]/g, '"')
+          .replace(/^[\s"'.,;:!?]+|[\s"'.,;:!?]+$/g, "")
+          .replace(/\s*,\s*/g, ", ")
+          .replace(/\s*-\s*/g, "-")
+          .replace(/\s+/g, " ")
+          .trim();
+        return canonicalizeIeltsWords(s);
+      }
+
+      function buildComparableForms(raw) {
+        const base = normalizeIeltsText(raw);
+        if (!base) return [];
+        const forms = new Set([base]);
+
+        // Strip leading currency symbols for price gaps (e.g. $1.50 / £680)
+        const noCurrency = base.replace(/^[£$€]\s*/, "").trim();
+        if (noCurrency) forms.add(noCurrency);
+
+        // Comma/ampersand vs space/and variations
+        const noCommas = noCurrency
+          .replace(/,/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+        forms.add(noCommas);
+        forms.add(
+          noCommas
+            .replace(/\s+&\s+/g, " and ")
+            .replace(/\s+/g, " ")
+            .trim(),
+        );
+        forms.add(
+          noCommas
+            .replace(/\band\b/g, " ")
+            .replace(/\s+/g, " ")
+            .trim(),
+        );
+
+        // Hyphen vs space vs joined (e.g. long-term / long term / longterm, wi-fi / wifi)
+        for (const f of Array.from(forms)) {
+          if (f.includes("-")) {
+            forms.add(f.replace(/-/g, " ").replace(/\s+/g, " ").trim());
+            forms.add(f.replace(/-/g, ""));
+          }
+        }
+
+        // Time format 8:10 <-> 8.10
+        if (/^\d{1,2}[:.]\d{2}$/.test(noCurrency)) {
+          forms.add(noCurrency.replace(".", ":"));
+          forms.add(noCurrency.replace(":", "."));
+        }
+
+        // Numeric decimal normalization (1.5 <-> 1.50), preserving leading-zero phone numbers
+        if (/^\d+\.\d+$/.test(noCurrency)) {
+          forms.add(String(parseFloat(noCurrency)));
+        }
+
+        // Digits <-> Words & Ordinals (e.g. 5 <-> five, 3rd <-> 3 <-> third)
+        for (const f of Array.from(forms)) {
+          if (IELTS_NUM_WORDS[f]) forms.add(IELTS_NUM_WORDS[f]);
+          if (IELTS_WORD_TO_NUM[f]) forms.add(IELTS_WORD_TO_NUM[f]);
+          if (IELTS_ORDINAL_MAP[f]) {
+            const ordDigit = IELTS_ORDINAL_MAP[f];
+            forms.add(ordDigit);
+            if (IELTS_NUM_WORDS[ordDigit]) forms.add(IELTS_NUM_WORDS[ordDigit]);
+          }
+          const ordMatch = f.match(/^(\d+)(?:st|nd|rd|th)$/);
+          if (ordMatch) forms.add(ordMatch[1]);
+        }
+
+        // Compact spaceless/hyphenless form for codes, postcodes & phone numbers (e.g. HA8 7UP <-> HA87UP)
+        if (/\d/.test(noCurrency) || noCurrency.includes(" ")) {
+          forms.add(noCurrency.replace(/[\s-]+/g, ""));
+        }
+
+        return Array.from(forms).filter(Boolean);
+      }
+
+      function expandOptionalBrackets(str, depth = 0) {
+        const s = String(str || "");
+        if (depth >= 4) return [s];
+        const match = s.match(/\(([^()]+)\)/);
+        if (!match) return [s];
+
+        const idx = match.index;
+        const full = match[0];
+        const inner = match[1].trim();
+        const before = s.slice(0, idx);
+        const after = s.slice(idx + full.length);
+
+        const prevChar = before.slice(-1);
+        const isAttachedSuffix =
+          prevChar && !/\s/.test(prevChar) && inner.length <= 2;
+
+        // Omit branch
+        const omitted = (
+          before +
+          (prevChar && !/\s/.test(prevChar) && after && !/\s/.test(after[0])
+            ? ""
+            : " ") +
+          after
+        )
+          .replace(/\s+/g, " ")
+          .trim();
+
+        // Keep branch
+        const keptVariants = [];
+        if (isAttachedSuffix) {
+          keptVariants.push((before + inner + after).trim());
+        } else if (prevChar && !/\s/.test(prevChar)) {
+          keptVariants.push(
+            (before + " " + inner + " " + after).replace(/\s+/g, " ").trim(),
+          );
+          keptVariants.push(
+            (before + inner + after).replace(/\s+/g, " ").trim(),
+          );
+        } else {
+          keptVariants.push(
+            (before + " " + inner + " " + after).replace(/\s+/g, " ").trim(),
+          );
+        }
+
+        const results = new Set();
+        [omitted, ...keptVariants].forEach((branch) => {
+          expandOptionalBrackets(branch, depth + 1).forEach((v) =>
+            results.add(v),
+          );
+        });
+        return Array.from(results);
+      }
+
+      function expandExpectedAnswerVariants(correctAnswer) {
+        const rawList = Array.isArray(correctAnswer)
+          ? correctAnswer
+          : [correctAnswer];
+        const allForms = new Set();
+
+        rawList.forEach((item) => {
+          if (item === undefined || item === null) return;
+          const str = String(item).trim();
+          if (!str) return;
+
+          // Split slash alternatives like "3/THREE"
+          const slashParts = str.includes("/")
+            ? [str, ...str.split("/")]
+            : [str];
+          slashParts.forEach((part) => {
+            expandOptionalBrackets(part).forEach((expanded) => {
+              buildComparableForms(expanded).forEach((form) =>
+                allForms.add(form),
+              );
+            });
+          });
+        });
+
+        return allForms;
+      }
+
+      function isIeltsAnswerMatch(userAnswer, correctAnswer) {
+        if (userAnswer === undefined || userAnswer === null) return false;
+        const rawUser = String(userAnswer).trim();
+        if (!rawUser || rawUser.toLowerCase() === "unattempted") return false;
+        if (correctAnswer === undefined || correctAnswer === null) return false;
+
+        const expectedForms = expandExpectedAnswerVariants(correctAnswer);
+        if (expectedForms.size === 0) return false;
+
+        const userForms = buildComparableForms(rawUser);
+        return userForms.some((uf) => expectedForms.has(uf));
+      }
+
+      function isMcqAnswerMatch(userAnswer, correctAnswer) {
+        if (userAnswer === undefined || userAnswer === null) return false;
+        const rawUser = String(userAnswer).trim();
+        if (!rawUser || rawUser.toLowerCase() === "unattempted") return false;
+        if (isIeltsAnswerMatch(rawUser, correctAnswer)) return true;
+
+        // Extract leading option letter from strings like "B. her ability to write essays" or "A) ..."
+        const letterMatch = rawUser.match(/^([A-Za-z])(?:\s*[.):\-]|\s+\S)/);
+        if (letterMatch) {
+          return isIeltsAnswerMatch(letterMatch[1], correctAnswer);
+        }
+        return false;
+      }
+
+      function formatCorrectAnswerDisplay(correctAnswer) {
+        if (Array.isArray(correctAnswer)) {
+          const unique = [];
+          const seen = new Set();
+          correctAnswer.forEach((ans) => {
+            const cleaned = String(ans || "").trim();
+            const key = cleaned.toLowerCase();
+            if (cleaned && !seen.has(key)) {
+              seen.add(key);
+              unique.push(cleaned);
+            }
+          });
+          return unique.join(" / ");
+        }
+        return String(correctAnswer ?? "");
       }
 
       /**
@@ -3953,6 +4363,7 @@
        */
       async function handleSubmitTest() {
         clearInterval(testState.timerInterval); // Stop the timer
+        stopTestAudio(); // Immediately stop and unload background listening audio
         clearDraftState(); // Clear session storage as test is completed
 
         // Show a loading modal
@@ -4011,8 +4422,7 @@
                     qGroup.matchingItems.forEach((item) => {
                       const questionId = `q${item.number}`;
                       const userAnswer = testState.userAnswers[questionId];
-                      const correctAnswer = item.correctAnswer;
-                      if (userAnswer === correctAnswer) {
+                      if (isIeltsAnswerMatch(userAnswer, item.correctAnswer)) {
                         correctAnswersCount++;
                       }
                     });
@@ -4024,14 +4434,15 @@
 
                       if (qGroup.type === "multiple_choice_multiple_answers") {
                         userAnswer = testState.userAnswers[question.id] || [];
-                        correctAnswer = question.correctAnswer || [];
+                        correctAnswer = (
+                          question.correctAnswer || []
+                        ).map((a) => String(a).trim().toUpperCase());
 
                         // Security fallback: Slice the user's array to ONLY count up to the max allowed.
                         let allowedCount = correctAnswer.length;
-                        let submittedAnswers = userAnswer.slice(
-                          0,
-                          allowedCount,
-                        );
+                        let submittedAnswers = userAnswer
+                          .slice(0, allowedCount)
+                          .map((a) => String(a).trim().toUpperCase());
 
                         const correctSelections = submittedAnswers.filter(
                           (ans) => correctAnswer.includes(ans),
@@ -4042,7 +4453,10 @@
                       } else {
                         userAnswer = testState.userAnswers[question.id];
                         correctAnswer = question.correctAnswer;
-                        isCorrect = userAnswer === correctAnswer;
+                        isCorrect = isIeltsAnswerMatch(
+                          userAnswer,
+                          correctAnswer,
+                        );
                       }
 
                       if (isCorrect) {
@@ -4062,20 +4476,7 @@
                     const userAnswer = testState.userAnswers[subQuestionId];
                     const correctAnswer =
                       qGroup.questions[0].correctAnswer[subQuestionId];
-                    let isCorrect = false;
-                    if (userAnswer && correctAnswer) {
-                      if (Array.isArray(correctAnswer)) {
-                        isCorrect = correctAnswer.some(
-                          (ans) =>
-                            ans.toLowerCase() === userAnswer.toLowerCase(),
-                        );
-                      } else {
-                        isCorrect =
-                          userAnswer.toLowerCase() ===
-                          correctAnswer.toLowerCase();
-                      }
-                    }
-                    if (isCorrect) {
+                    if (isIeltsAnswerMatch(userAnswer, correctAnswer)) {
                       correctAnswersCount++;
                     }
                   }
@@ -4085,8 +4486,9 @@
                   qGroup.questions.forEach((question) => {
                     if (question.type === "mcq") {
                       const userAnswer = testState.userAnswers[question.id];
-                      const correctAnswer = question.correctAnswer;
-                      if (userAnswer === correctAnswer) {
+                      if (
+                        isMcqAnswerMatch(userAnswer, question.correctAnswer)
+                      ) {
                         correctAnswersCount++;
                       }
                     } else if (
@@ -4096,25 +4498,9 @@
                       question.type === "summary_completion"
                     ) {
                       const userAnswer = testState.userAnswers[question.id];
-                      const correctAnswer = question.correctAnswer;
-                      let isCorrect = false;
-
-                      if (userAnswer && correctAnswer) {
-                        if (Array.isArray(correctAnswer)) {
-                          // If correctAnswer is an array, check if userAnswer is one of the valid answers
-                          isCorrect = correctAnswer.some(
-                            (ans) =>
-                              ans.toLowerCase() === userAnswer.toLowerCase(),
-                          );
-                        } else {
-                          // Otherwise, do a direct string comparison
-                          isCorrect =
-                            userAnswer.toLowerCase() ===
-                            correctAnswer.toLowerCase();
-                        }
-                      }
-
-                      if (isCorrect) {
+                      if (
+                        isIeltsAnswerMatch(userAnswer, question.correctAnswer)
+                      ) {
                         correctAnswersCount++;
                       }
                     } else if (question.type === "flow_chart") {
@@ -4129,21 +4515,7 @@
                             testState.userAnswers[subQuestionId];
                           const correctAnswer =
                             question.correctAnswer[subQuestionId];
-                          let isCorrect = false;
-                          if (userAnswer && correctAnswer) {
-                            if (Array.isArray(correctAnswer)) {
-                              isCorrect = correctAnswer.some(
-                                (ans) =>
-                                  ans.toLowerCase() ===
-                                  userAnswer.toLowerCase(),
-                              );
-                            } else {
-                              isCorrect =
-                                userAnswer.toLowerCase() ===
-                                correctAnswer.toLowerCase();
-                            }
-                          }
-                          if (isCorrect) {
+                          if (isIeltsAnswerMatch(userAnswer, correctAnswer)) {
                             correctAnswersCount++;
                           }
                         }
@@ -4193,12 +4565,1494 @@
        * This function is now part of mock-test
        * @param {HTMLElement} parentDiv - The div to render the feedback into.
        */
+      function fbEsc(str) {
+        return String(str ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function fbStripHtml(html) {
+        const tmp = document.createElement("div");
+        tmp.innerHTML = String(html || "");
+        return (tmp.textContent || tmp.innerText || "")
+          .replace(/\s+/g, " ")
+          .trim();
+      }
+
+      function fbFormatCleanAnswer(correctAnswer) {
+        const list = Array.isArray(correctAnswer)
+          ? correctAnswer
+          : [correctAnswer];
+        const byKey = new Map();
+        list.forEach((raw) => {
+          const val = String(raw ?? "").trim();
+          if (!val) return;
+          const key = val.toLowerCase();
+          const prev = byKey.get(key);
+          // Prefer mixed-case readable form over ALL CAPS when duplicates differ only by case
+          const isMixed = /[a-z]/.test(val) && /[A-Z]/.test(val);
+          if (!prev || (isMixed && prev === prev.toUpperCase())) {
+            byKey.set(key, val);
+          }
+        });
+        return Array.from(byKey.values()).join(" / ") || "N/A";
+      }
+
+      function fbGetBandMeta(band) {
+        const num = parseFloat(band);
+        if (Number.isNaN(num)) {
+          return {
+            title: "Completed",
+            cefr: "N/A",
+            headline: "Mock Test Completed",
+            subtitle: "Review your detailed performance summary below.",
+            ringColor: "#38bdf8",
+          };
+        }
+        if (num >= 8.5) {
+          return {
+            title: num >= 9 ? "Expert User" : "Very Good User",
+            cefr: "CEFR C2",
+            headline: "Outstanding Band Mastery!",
+            subtitle: "Elite-level accuracy and precision across sections.",
+            ringColor: "#10b981",
+          };
+        }
+        if (num >= 7.0) {
+          return {
+            title: "Good User",
+            cefr: "CEFR C1",
+            headline: "Strong Band Performance!",
+            subtitle: "You are firmly in the competitive Band 7+ zone.",
+            ringColor: "#34d399",
+          };
+        }
+        if (num >= 6.0) {
+          return {
+            title: "Competent User",
+            cefr: "CEFR B2",
+            headline: "Solid Foundation Built",
+            subtitle:
+              "Targeted review of your weak sections will push you to Band 7+.",
+            ringColor: "#38bdf8",
+          };
+        }
+        if (num >= 5.0) {
+          return {
+            title: "Modest User",
+            cefr: "CEFR B1",
+            headline: "Steady Progress Underway",
+            subtitle:
+              "Use the question-type breakdown below to turn mistakes into easy marks.",
+            ringColor: "#fbbf24",
+          };
+        }
+        return {
+          title: "Developing User",
+          cefr: "CEFR A2–B1",
+          headline: "Great Starting Baseline",
+          subtitle:
+            "Review every missed answer carefully and focus on one question type at a time.",
+          ringColor: "#fb7185",
+        };
+      }
+
+      function fbGetNextBandMilestone(correctCount, totalCount) {
+        if (!totalCount || totalCount <= 0) return null;
+        const pct = (correctCount / totalCount) * 100;
+        const steps = [
+          { pct: 10, band: "1.0" },
+          { pct: 15, band: "1.5" },
+          { pct: 20, band: "2.0" },
+          { pct: 25, band: "2.5" },
+          { pct: 30, band: "3.0" },
+          { pct: 35, band: "3.5" },
+          { pct: 40, band: "4.0" },
+          { pct: 45, band: "4.5" },
+          { pct: 50, band: "5.0" },
+          { pct: 55, band: "5.5" },
+          { pct: 60, band: "6.0" },
+          { pct: 65, band: "6.5" },
+          { pct: 70, band: "7.0" },
+          { pct: 75, band: "7.5" },
+          { pct: 80, band: "8.0" },
+          { pct: 85, band: "8.5" },
+          { pct: 90, band: "9.0" },
+        ];
+        const next = steps.find((s) => pct < s.pct);
+        if (!next) {
+          return { achievedMax: true, needed: 0, nextBand: "9.0" };
+        }
+        const neededTotal = Math.ceil((next.pct / 100) * totalCount);
+        const needed = Math.max(1, neededTotal - correctCount);
+        return { achievedMax: false, needed, nextBand: next.band };
+      }
+
+      function fbResolveOptionText(letterOrVal, listArr) {
+        const raw = String(letterOrVal || "").trim();
+        if (!raw || !Array.isArray(listArr)) return raw;
+        const found = listArr.find(
+          (item) =>
+            String(item.id || "")
+              .trim()
+              .toLowerCase() === raw.toLowerCase(),
+        );
+        return found && found.text
+          ? `${found.id} — ${fbStripHtml(found.text)}`
+          : raw;
+      }
+
+      function fbExtractFeedbackItems(userAnswers) {
+        const items = [];
+        const matchFn =
+          typeof isIeltsAnswerMatch === "function"
+            ? isIeltsAnswerMatch
+            : (u, c) =>
+                String(u || "")
+                  .trim()
+                  .toLowerCase() ===
+                String(c || "")
+                  .trim()
+                  .toLowerCase();
+        const mcqMatchFn =
+          typeof isMcqAnswerMatch === "function" ? isMcqAnswerMatch : matchFn;
+
+        const sectionPrefix =
+          currentModuleId === "reading" ? "Passage" : "Part";
+
+        (currentTest.sections || []).forEach((section, secIdx) => {
+          const secLabel = `${sectionPrefix} ${secIdx + 1}`;
+          (section.questionGroups || []).forEach((qGroup) => {
+            if (
+              qGroup.type === "matching" &&
+              Array.isArray(qGroup.matchingItems)
+            ) {
+              const optsObj = qGroup.matchingOptions || {};
+              qGroup.matchingItems.forEach((mItem) => {
+                const qId = `q${mItem.number}`;
+                const uAns = userAnswers[qId] || "";
+                const cAns = mItem.correctAnswer;
+                const isCorrect = matchFn(uAns, cAns);
+                const status = !String(uAns).trim()
+                  ? "unattempted"
+                  : isCorrect
+                  ? "correct"
+                  : "incorrect";
+                const resolveOpt = (k) => {
+                  const key = String(k || "")
+                    .trim()
+                    .toUpperCase();
+                  return key && optsObj[key] ? `${key} — ${optsObj[key]}` : k;
+                };
+                items.push({
+                  sortNum: Number(mItem.number) || 999,
+                  numberLabel: String(mItem.number),
+                  secIdx,
+                  secLabel,
+                  qType: "Matching",
+                  prompt: fbStripHtml(mItem.text),
+                  userDisplay: uAns ? resolveOpt(uAns) : "Unattempted",
+                  correctDisplay: resolveOpt(cAns),
+                  explanation: mItem.explanation || "",
+                  status,
+                  earned: isCorrect ? 1 : 0,
+                  possible: 1,
+                });
+              });
+              return;
+            }
+
+            if (
+              (qGroup.type === "matching_headings" ||
+                qGroup.type === "matching_items" ||
+                qGroup.type === "matching_sentence_endings" ||
+                qGroup.type === "which_paragraph_contains") &&
+              Array.isArray(qGroup.questions)
+            ) {
+              const typeMap = {
+                matching_headings: "Matching Headings",
+                matching_items: "Matching Features",
+                matching_sentence_endings: "Sentence Endings",
+                which_paragraph_contains: "Paragraph Information",
+              };
+              const listRef = qGroup.listHeadings || qGroup.listItems || null;
+              qGroup.questions.forEach((q) => {
+                const uAns = userAnswers[q.id] || "";
+                const cAns = q.correctAnswer;
+                const isCorrect = matchFn(uAns, cAns);
+                const status = !String(uAns).trim()
+                  ? "unattempted"
+                  : isCorrect
+                  ? "correct"
+                  : "incorrect";
+                items.push({
+                  sortNum: Number(q.questionNumber) || 999,
+                  numberLabel: String(q.questionNumber),
+                  secIdx,
+                  secLabel,
+                  qType: typeMap[qGroup.type] || "Matching",
+                  prompt: fbStripHtml(
+                    q.text || q.statement || `Paragraph ${q.paragraphId}`,
+                  ),
+                  userDisplay: uAns
+                    ? listRef
+                      ? fbResolveOptionText(uAns, listRef)
+                      : uAns
+                    : "Unattempted",
+                  correctDisplay: listRef
+                    ? fbResolveOptionText(cAns, listRef)
+                    : fbFormatCleanAnswer(cAns),
+                  explanation: q.explanation || "",
+                  status,
+                  earned: isCorrect ? 1 : 0,
+                  possible: 1,
+                });
+              });
+              return;
+            }
+
+            if (
+              (qGroup.type === "true_false_not_given" ||
+                qGroup.type === "yes_no_not_given") &&
+              Array.isArray(qGroup.questions)
+            ) {
+              const label =
+                qGroup.type === "true_false_not_given"
+                  ? "True / False / Not Given"
+                  : "Yes / No / Not Given";
+              qGroup.questions.forEach((q) => {
+                const uAns = userAnswers[q.id] || "";
+                const cAns = q.correctAnswer;
+                const isCorrect = matchFn(uAns, cAns);
+                const status = !String(uAns).trim()
+                  ? "unattempted"
+                  : isCorrect
+                  ? "correct"
+                  : "incorrect";
+                items.push({
+                  sortNum: Number(q.questionNumber) || 999,
+                  numberLabel: String(q.questionNumber),
+                  secIdx,
+                  secLabel,
+                  qType: label,
+                  prompt: fbStripHtml(q.text),
+                  userDisplay: uAns || "Unattempted",
+                  correctDisplay: fbFormatCleanAnswer(cAns),
+                  explanation: q.explanation || "",
+                  status,
+                  earned: isCorrect ? 1 : 0,
+                  possible: 1,
+                });
+              });
+              return;
+            }
+
+            if (
+              qGroup.type === "multiple_choice_multiple_answers" &&
+              Array.isArray(qGroup.questions) &&
+              qGroup.questions[0]
+            ) {
+              const q = qGroup.questions[0];
+              const uArr = (Array.isArray(userAnswers[q.id])
+                ? userAnswers[q.id]
+                : []
+              ).map((x) => String(x).trim().toUpperCase());
+              const cArr = (Array.isArray(q.correctAnswer)
+                ? q.correctAnswer
+                : []
+              ).map((x) => String(x).trim().toUpperCase());
+              const allowed = uArr.slice(0, cArr.length);
+              const hits = allowed.filter((x) => cArr.includes(x)).length;
+              const status =
+                uArr.length === 0
+                  ? "unattempted"
+                  : hits === cArr.length && uArr.length === cArr.length
+                  ? "correct"
+                  : hits > 0
+                  ? "partial"
+                  : "incorrect";
+
+              const fmtMulti = (arr) =>
+                arr
+                  .slice()
+                  .sort()
+                  .map((id) => fbResolveOptionText(id, qGroup.options))
+                  .join(" • ");
+
+              const startNum =
+                parseInt(String(q.questionNumber).split("-")[0], 10) || 999;
+              items.push({
+                sortNum: startNum,
+                numberLabel: String(q.questionNumber),
+                secIdx,
+                secLabel,
+                qType: "Multi-Select",
+                prompt:
+                  fbStripHtml(q.text) ||
+                  fbStripHtml(qGroup.instructions) ||
+                  `Questions ${q.questionNumber}`,
+                userDisplay: uArr.length ? fmtMulti(uArr) : "Unattempted",
+                correctDisplay: fmtMulti(cArr),
+                explanation: q.explanation || "",
+                status,
+                earned: hits,
+                possible: cArr.length || 1,
+              });
+              return;
+            }
+
+            if (
+              qGroup.type === "table_fill_in_the_blank" &&
+              Array.isArray(qGroup.questions) &&
+              qGroup.questions[0]?.correctAnswer
+            ) {
+              const q = qGroup.questions[0];
+              Object.keys(q.correctAnswer).forEach((subId) => {
+                const numStr = subId.replace("q", "");
+                const uAns = userAnswers[subId] || "";
+                const cAns = q.correctAnswer[subId];
+                const isCorrect = matchFn(uAns, cAns);
+                const status = !String(uAns).trim()
+                  ? "unattempted"
+                  : isCorrect
+                  ? "correct"
+                  : "incorrect";
+                let cellPrompt = `Table Question ${numStr}`;
+                (q.tableData || []).forEach((row) => {
+                  row.forEach((cell) => {
+                    if (
+                      String(cell).includes(`${numStr}. [INPUT]`) ||
+                      String(cell).includes(`(${numStr}) [INPUT]`)
+                    ) {
+                      cellPrompt = fbStripHtml(
+                        String(cell).replace(/\[INPUT\]/g, "________"),
+                      );
+                    }
+                  });
+                });
+                items.push({
+                  sortNum: Number(numStr) || 999,
+                  numberLabel: numStr,
+                  secIdx,
+                  secLabel,
+                  qType: "Table Completion",
+                  prompt: cellPrompt,
+                  userDisplay: uAns || "Unattempted",
+                  correctDisplay: fbFormatCleanAnswer(cAns),
+                  explanation: q.explanation || "",
+                  status,
+                  earned: isCorrect ? 1 : 0,
+                  possible: 1,
+                });
+              });
+              return;
+            }
+
+            (qGroup.questions || []).forEach((q) => {
+              if (q.type === "mcq") {
+                const uAns = userAnswers[q.id] || "";
+                const cAns = q.correctAnswer;
+                const isCorrect = mcqMatchFn(uAns, cAns);
+                const status = !String(uAns).trim()
+                  ? "unattempted"
+                  : isCorrect
+                  ? "correct"
+                  : "incorrect";
+                const matchedOpt = (q.options || []).find((opt) =>
+                  mcqMatchFn(opt, cAns),
+                );
+                items.push({
+                  sortNum: Number(q.questionNumber) || 999,
+                  numberLabel: String(q.questionNumber),
+                  secIdx,
+                  secLabel,
+                  qType: "Multiple Choice",
+                  prompt: fbStripHtml(q.text),
+                  userDisplay: uAns || "Unattempted",
+                  correctDisplay: matchedOpt || fbFormatCleanAnswer(cAns),
+                  explanation: q.explanation || "",
+                  status,
+                  earned: isCorrect ? 1 : 0,
+                  possible: 1,
+                });
+              } else if (q.type === "flow_chart") {
+                (q.steps || []).forEach((step) => {
+                  if (
+                    step.questionNumber === undefined ||
+                    step.questionNumber === null ||
+                    step.questionNumber === ""
+                  )
+                    return;
+                  const qId = `q${step.questionNumber}`;
+                  const uAns = userAnswers[qId] || "";
+                  const cAns = step.correctAnswer;
+                  const isCorrect = matchFn(uAns, cAns);
+                  const status = !String(uAns).trim()
+                    ? "unattempted"
+                    : isCorrect
+                    ? "correct"
+                    : "incorrect";
+                  const fcOpts = Array.isArray(q.options) ? q.options : null;
+                  items.push({
+                    sortNum: Number(step.questionNumber) || 999,
+                    numberLabel: String(step.questionNumber),
+                    secIdx,
+                    secLabel,
+                    qType: "Flow Chart",
+                    prompt: fbStripHtml(
+                      String(step.text || "").replace(/\[GAP\]/g, "________"),
+                    ),
+                    userDisplay: uAns
+                      ? fcOpts
+                        ? fbResolveOptionText(uAns, fcOpts)
+                        : uAns
+                      : "Unattempted",
+                    correctDisplay: fcOpts
+                      ? fbResolveOptionText(cAns, fcOpts)
+                      : fbFormatCleanAnswer(cAns),
+                    explanation: step.explanation || q.explanation || "",
+                    status,
+                    earned: isCorrect ? 1 : 0,
+                    possible: 1,
+                  });
+                });
+              } else if (
+                q.type === "table_fill_in_the_blank" &&
+                q.correctAnswer
+              ) {
+                Object.keys(q.correctAnswer).forEach((subId) => {
+                  const numStr = subId.replace("q", "");
+                  const uAns = userAnswers[subId] || "";
+                  const cAns = q.correctAnswer[subId];
+                  const isCorrect = matchFn(uAns, cAns);
+                  const status = !String(uAns).trim()
+                    ? "unattempted"
+                    : isCorrect
+                    ? "correct"
+                    : "incorrect";
+                  let cellPrompt = `Table Question ${numStr}`;
+                  (q.tableData || []).forEach((row) => {
+                    row.forEach((cell) => {
+                      if (
+                        String(cell).includes(`${numStr}. [INPUT]`) ||
+                        String(cell).includes(`(${numStr}) [INPUT]`)
+                      ) {
+                        cellPrompt = fbStripHtml(
+                          String(cell).replace(/\[INPUT\]/g, "________"),
+                        );
+                      }
+                    });
+                  });
+                  items.push({
+                    sortNum: Number(numStr) || 999,
+                    numberLabel: numStr,
+                    secIdx,
+                    secLabel,
+                    qType: "Table Completion",
+                    prompt: cellPrompt,
+                    userDisplay: uAns || "Unattempted",
+                    correctDisplay: fbFormatCleanAnswer(cAns),
+                    explanation: q.explanation || "",
+                    status,
+                    earned: isCorrect ? 1 : 0,
+                    possible: 1,
+                  });
+                });
+              } else {
+                const typeNames = {
+                  map_labeling: "Map / Diagram Labeling",
+                  summary_completion: "Summary Completion",
+                  fill_in_the_blank_passage: "Short Answer",
+                  fill_in_the_blank: "Note / Gap Completion",
+                };
+                const uAns = userAnswers[q.id] || "";
+                const cAns = q.correctAnswer;
+                const isCorrect = matchFn(uAns, cAns);
+                const status = !String(uAns).trim()
+                  ? "unattempted"
+                  : isCorrect
+                  ? "correct"
+                  : "incorrect";
+                items.push({
+                  sortNum: Number(q.questionNumber) || 999,
+                  numberLabel: String(q.questionNumber),
+                  secIdx,
+                  secLabel,
+                  qType: typeNames[q.type] || "Note / Gap Completion",
+                  prompt: fbStripHtml(
+                    String(q.text || "").replace(/\[GAP\]|\.{3,}/g, "________"),
+                  ),
+                  userDisplay: uAns || "Unattempted",
+                  correctDisplay: fbFormatCleanAnswer(cAns),
+                  explanation: q.explanation || "",
+                  status,
+                  earned: isCorrect ? 1 : 0,
+                  possible: 1,
+                });
+              }
+            });
+          });
+        });
+
+        items.sort((a, b) => a.sortNum - b.sortNum);
+        return items;
+      }
+
+      const FB_STRATEGY_TIPS = {
+        "Multiple Choice":
+          "Predict synonyms before the recording plays and watch out for speaker self-corrections (e.g., 'Actually, wait...').",
+        "Note / Gap Completion":
+          "Strictly check word limits (e.g., ONE WORD ONLY), singular/plural endings, and spelling before moving on.",
+        "Table Completion":
+          "Scan column headers first so you know whether each gap expects a noun, number, place, or adjective.",
+        "Map / Diagram Labeling":
+          "Locate your starting point ('You are here') and trace compass directions or relative landmarks step by step.",
+        "Flow Chart":
+          "Follow sequence words like 'initially', 'afterwards', and 'finally' to track which stage the speaker is describing.",
+        Matching:
+          "Paraphrase the boxed options quickly in your head — the audio almost always uses synonyms rather than exact box words.",
+        "Matching Headings":
+          "Read the topic and concluding sentences of each paragraph to grasp its central purpose before choosing a heading.",
+        "True / False / Not Given":
+          "Never assume outside knowledge: 'False' directly contradicts the text, whereas 'Not Given' simply isn't stated.",
+        "Yes / No / Not Given":
+          "Pay close attention to the writer's opinion adjectives and qualifying words like 'only', 'mainly', or 'always'.",
+        "Multi-Select":
+          "Check every single option carefully — distractors often mention words from the audio in the wrong context.",
+        "Summary Completion":
+          "Check grammar fit (singular/plural, verb tense) alongside meaning so the word slots naturally into the gap.",
+      };
+
+      function renderAwesomeFeedbackDashboard(parentDiv) {
+        document.body.classList.add("results-view-active");
+
+        const {
+          testTitle,
+          correctAnswers,
+          totalQuestions: docTotalQ,
+          bandScore,
+          timeTakenSeconds,
+          userAnswers = {},
+          geminiFeedback = {},
+        } = testState.userResultDoc;
+
+        const totalCount = docTotalQ || totalQuestions || 40;
+        const percentage =
+          totalCount > 0 ? Math.round((correctAnswers / totalCount) * 100) : 0;
+        const formattedTimeTaken = formatTime(timeTakenSeconds || 0);
+        const avgSecPerQ =
+          totalCount > 0 ? Math.round((timeTakenSeconds || 0) / totalCount) : 0;
+        const bandMeta = fbGetBandMeta(bandScore);
+        const bandNumeric = parseFloat(bandScore) || 0;
+        const ringRadius = 56;
+        const ringCircumference = 2 * Math.PI * ringRadius;
+        const targetDashOffset =
+          ringCircumference * (1 - Math.min(1, Math.max(0, bandNumeric / 9)));
+        const milestone = fbGetNextBandMilestone(correctAnswers, totalCount);
+
+        const isWriting = currentModuleId === "writing";
+        const hasDetailedAnswers =
+          !isWriting && userAnswers && Object.keys(userAnswers).length > 0;
+        const items = isWriting ? [] : fbExtractFeedbackItems(userAnswers);
+
+        let exactCorrect = 0;
+        let exactWrong = 0;
+        let exactPartial = 0;
+        let exactSkipped = 0;
+
+        const sectionStatsMap = new Map();
+        const typeStatsMap = new Map();
+
+        items.forEach((it) => {
+          if (it.status === "correct") exactCorrect++;
+          else if (it.status === "partial") exactPartial++;
+          else if (it.status === "unattempted") exactSkipped++;
+          else exactWrong++;
+
+          if (!sectionStatsMap.has(it.secLabel)) {
+            sectionStatsMap.set(it.secLabel, {
+              label: it.secLabel,
+              earned: 0,
+              possible: 0,
+            });
+          }
+          const sEntry = sectionStatsMap.get(it.secLabel);
+          sEntry.earned += it.earned;
+          sEntry.possible += it.possible;
+
+          if (!typeStatsMap.has(it.qType)) {
+            typeStatsMap.set(it.qType, {
+              label: it.qType,
+              earned: 0,
+              possible: 0,
+            });
+          }
+          const tEntry = typeStatsMap.get(it.qType);
+          tEntry.earned += it.earned;
+          tEntry.possible += it.possible;
+        });
+
+        const sectionStats = Array.from(sectionStatsMap.values());
+        const typeStats = Array.from(typeStatsMap.values()).sort(
+          (a, b) => b.earned / b.possible - a.earned / a.possible,
+        );
+
+        const bestType = typeStats[0] || null;
+        const weakestType =
+          typeStats.length > 0 ? typeStats[typeStats.length - 1] : null;
+        const weakestSection =
+          sectionStats.length > 0
+            ? [...sectionStats].sort(
+                (a, b) => a.earned / a.possible - b.earned / b.possible,
+              )[0]
+            : null;
+
+        // Heatmap pills grouped by Part / Passage
+        const heatmapSectionsHtml = sectionStats
+          .map((sec) => {
+            const secItems = items.filter((i) => i.secLabel === sec.label);
+            const pills = secItems
+              .map((it) => {
+                const colorCls =
+                  it.status === "correct"
+                    ? "bg-emerald-500 hover:bg-emerald-600 text-white shadow-xs"
+                    : it.status === "partial"
+                    ? "bg-amber-400 hover:bg-amber-500 text-slate-900 shadow-xs"
+                    : it.status === "unattempted"
+                    ? "bg-slate-200 hover:bg-slate-300 text-slate-600"
+                    : "bg-rose-500 hover:bg-rose-600 text-white shadow-xs";
+                return `<button type="button" data-jump-q="${fbEsc(
+                  it.numberLabel,
+                )}" title="Q${fbEsc(it.numberLabel)} • ${fbEsc(
+                  it.status.toUpperCase(),
+                )}" class="fb-jump-pill min-w-[30px] h-[30px] px-1.5 rounded-lg text-[11px] font-bold transition-transform hover:-translate-y-0.5 cursor-pointer ${colorCls}">${fbEsc(
+                  it.numberLabel,
+                )}</button>`;
+              })
+              .join("");
+            return `
+              <div class="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">${fbEsc(
+                    sec.label,
+                  )}</span>
+                  <span class="text-[11px] font-bold text-slate-700">${
+                    sec.earned
+                  }/${sec.possible}</span>
+                </div>
+                <div class="flex flex-wrap gap-1.5">${pills}</div>
+              </div>
+            `;
+          })
+          .join("");
+
+        // Section / Part Progress Bars
+        const sectionBarsHtml = sectionStats
+          .map((sec) => {
+            const pct = sec.possible
+              ? Math.round((sec.earned / sec.possible) * 100)
+              : 0;
+            const barColor =
+              pct >= 80
+                ? "bg-emerald-500"
+                : pct >= 60
+                ? "bg-sky-500"
+                : pct >= 40
+                ? "bg-amber-500"
+                : "bg-rose-500";
+            const badgeText =
+              pct >= 80 ? "Strong" : pct >= 60 ? "Solid" : "Needs Focus";
+            const badgeCls =
+              pct >= 80
+                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                : pct >= 60
+                ? "bg-sky-50 text-sky-700 border-sky-200"
+                : "bg-amber-50 text-amber-700 border-amber-200";
+            return `
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-xs">
+                  <div class="flex items-center gap-2">
+                    <span class="font-bold text-slate-800">${fbEsc(
+                      sec.label,
+                    )}</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeCls}">${badgeText}</span>
+                  </div>
+                  <span class="font-bold text-slate-700 tabular-nums">${
+                    sec.earned
+                  }/${
+              sec.possible
+            } <span class="text-slate-400 font-medium">(${pct}%)</span></span>
+                </div>
+                <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div class="fb-bar-fill h-full rounded-full ${barColor}" data-target-width="${pct}%" style="width: 0%"></div>
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+
+        // Question-Type Mastery Bars
+        const typeBarsHtml = typeStats
+          .map((tp) => {
+            const pct = tp.possible
+              ? Math.round((tp.earned / tp.possible) * 100)
+              : 0;
+            const barColor =
+              pct >= 80
+                ? "bg-emerald-500"
+                : pct >= 60
+                ? "bg-indigo-500"
+                : pct >= 40
+                ? "bg-amber-500"
+                : "bg-rose-500";
+            return `
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-xs gap-2">
+                  <span class="font-semibold text-slate-700 truncate">${fbEsc(
+                    tp.label,
+                  )}</span>
+                  <span class="font-bold text-slate-800 tabular-nums shrink-0">${
+                    tp.earned
+                  }/${tp.possible} (${pct}%)</span>
+                </div>
+                <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div class="fb-bar-fill h-full rounded-full ${barColor}" data-target-width="${pct}%" style="width: 0%"></div>
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+
+        // Smart Coach Insights
+        const coachTips = [];
+        if (bestType) {
+          const bestPct = Math.round(
+            (bestType.earned / bestType.possible) * 100,
+          );
+          coachTips.push({
+            icon: "fas fa-award text-emerald-600",
+            bg: "bg-emerald-50 border-emerald-200",
+            title: "Top Strength",
+            body: `<strong>${fbEsc(
+              bestType.label,
+            )}</strong> was your strongest question format at <strong>${bestPct}%</strong> (${
+              bestType.earned
+            }/${bestType.possible}).`,
+          });
+        }
+        if (weakestType && weakestType.earned < weakestType.possible) {
+          const weakPct = Math.round(
+            (weakestType.earned / weakestType.possible) * 100,
+          );
+          const strat =
+            FB_STRATEGY_TIPS[weakestType.label] ||
+            "Review every missed item below and look closely at why the distractor tempted you.";
+          coachTips.push({
+            icon: "fas fa-bullseye text-amber-600",
+            bg: "bg-amber-50 border-amber-200",
+            title: `Priority Focus: ${weakestType.label} (${weakPct}%)`,
+            body: strat,
+          });
+        }
+        if (weakestSection && weakestSection.earned < weakestSection.possible) {
+          const secPct = Math.round(
+            (weakestSection.earned / weakestSection.possible) * 100,
+          );
+          coachTips.push({
+            icon: "fas fa-chart-line text-indigo-600",
+            bg: "bg-indigo-50 border-indigo-200",
+            title: `Section Alert: ${weakestSection.label} (${secPct}%)`,
+            body: `Most missed marks occurred in <strong>${fbEsc(
+              weakestSection.label,
+            )}</strong>. Re-attempting just this section's question types can lift your Band quickly.`,
+          });
+        }
+        if (exactSkipped > 0) {
+          coachTips.push({
+            icon: "fas fa-lightbulb text-sky-600",
+            bg: "bg-sky-50 border-sky-200",
+            title: `${exactSkipped} Unanswered Question${
+              exactSkipped > 1 ? "s" : ""
+            }`,
+            body:
+              "IELTS has <strong>no negative marking</strong>. Always write an educated guess before submitting so you never leave free points on the table.",
+          });
+        }
+        if (coachTips.length === 0) {
+          coachTips.push({
+            icon: "fas fa-trophy text-emerald-600",
+            bg: "bg-emerald-50 border-emerald-200",
+            title: "Flawless Precision",
+            body:
+              "Zero weak spots detected in this attempt! Keep challenging yourself with higher-difficulty mock tests.",
+          });
+        }
+
+        // Writing Feedback Section (if Writing module)
+        const writingReviewHtml = isWriting
+          ? (currentTest.sections || [])
+              .map((section) => {
+                const userAnswerText = userAnswers[section.id] || "";
+                const wordCount = calculateWordCount(userAnswerText);
+                const meetsWordCount = wordCount >= section.wordCountMin;
+                const feedback = geminiFeedback
+                  ? geminiFeedback[section.id]
+                  : null;
+                return `
+                  <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-5 fb-print-break">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                      <h4 class="text-lg font-extrabold text-slate-900">${fbEsc(
+                        section.title,
+                      )}</h4>
+                      <span class="px-3 py-1 rounded-full text-xs font-bold ${
+                        meetsWordCount
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-rose-50 text-rose-700 border border-rose-200"
+                      }">${wordCount} Words (Min ${section.wordCountMin})</span>
+                    </div>
+                    <div class="bg-slate-50 rounded-xl border border-slate-200 p-4 text-sm text-slate-700 whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto">${
+                      userAnswerText
+                        ? fbEsc(userAnswerText)
+                        : "<em class='text-slate-400'>No response provided.</em>"
+                    }</div>
+                    ${
+                      feedback
+                        ? `
+                        <div class="bg-gradient-to-br from-indigo-50/70 to-sky-50/70 rounded-2xl border border-indigo-200/80 p-5 space-y-4">
+                          <div class="flex items-center justify-between">
+                            <span class="text-sm font-extrabold text-indigo-900 flex items-center gap-2"><i class="fas fa-robot text-indigo-600"></i> AI Examiner Breakdown</span>
+                            <span class="px-3 py-1 rounded-full bg-indigo-600 text-white text-xs font-extrabold">Estimated Band ${fbEsc(
+                              feedback.estimatedBand,
+                            )}</span>
+                          </div>
+                          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-slate-700">
+                            <div class="bg-white rounded-xl p-3.5 border border-indigo-100"><strong class="block text-indigo-900 mb-1">Task Response</strong>${fbEsc(
+                              feedback.taskResponse,
+                            )}</div>
+                            <div class="bg-white rounded-xl p-3.5 border border-indigo-100"><strong class="block text-indigo-900 mb-1">Coherence &amp; Cohesion</strong>${fbEsc(
+                              feedback.coherenceAndCohesion,
+                            )}</div>
+                            <div class="bg-white rounded-xl p-3.5 border border-indigo-100"><strong class="block text-indigo-900 mb-1">Lexical Resource</strong>${fbEsc(
+                              feedback.lexicalResource,
+                            )}</div>
+                            <div class="bg-white rounded-xl p-3.5 border border-indigo-100"><strong class="block text-indigo-900 mb-1">Grammar &amp; Accuracy</strong>${fbEsc(
+                              feedback.grammaticalRangeAndAccuracy,
+                            )}</div>
+                          </div>
+                          <div class="bg-white rounded-xl p-3.5 border border-indigo-100 text-xs text-slate-700"><strong class="block text-indigo-900 mb-1">Overall Examiner Summary</strong>${fbEsc(
+                            feedback.overallFeedback,
+                          )}</div>
+                        </div>`
+                        : `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">AI evaluation was not generated for this task.</div>`
+                    }
+                  </div>
+                `;
+              })
+              .join("")
+          : "";
+
+        // Leaderboard rows
+        const leaderboardRowsHtml =
+          testState.leaderboard.length > 0
+            ? testState.leaderboard
+                .map((entry, idx) => {
+                  const isMe =
+                    authAppState.userId && entry.userId === authAppState.userId;
+                  const medal =
+                    idx === 0
+                      ? `<span class="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-400 text-white font-extrabold text-xs shadow-sm">1</span>`
+                      : idx === 1
+                      ? `<span class="inline-flex items-center justify-center w-7 h-7 rounded-full bg-slate-400 text-white font-extrabold text-xs shadow-sm">2</span>`
+                      : idx === 2
+                      ? `<span class="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-700 text-white font-extrabold text-xs shadow-sm">3</span>`
+                      : `<span class="inline-flex items-center justify-center w-7 h-7 rounded-full bg-slate-100 text-slate-600 font-bold text-xs">${
+                          idx + 1
+                        }</span>`;
+                  return `
+                    <tr class="${
+                      isMe ? "bg-indigo-50/70 font-bold" : "hover:bg-slate-50"
+                    } transition-colors">
+                      <td class="px-4 sm:px-6 py-3.5 whitespace-nowrap">${medal}</td>
+                      <td class="px-4 sm:px-6 py-3.5 whitespace-nowrap text-sm text-slate-800">
+                        ${fbEsc(
+                          entry.userName ||
+                            (entry.userEmail || "Candidate").split("@")[0],
+                        )}
+                        ${
+                          isMe
+                            ? `<span class="ml-2 px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-extrabold uppercase">You</span>`
+                            : ""
+                        }
+                      </td>
+                      <td class="px-4 sm:px-6 py-3.5 whitespace-nowrap">
+                        <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-extrabold text-xs">Band ${fbEsc(
+                          entry.bandScore,
+                        )}</span>
+                      </td>
+                      <td class="px-4 sm:px-6 py-3.5 whitespace-nowrap text-xs font-mono text-slate-500">${formatTime(
+                        entry.timeTakenSeconds || 0,
+                      )}</td>
+                    </tr>
+                  `;
+                })
+                .join("")
+            : `<tr><td colspan="4" class="px-6 py-8 text-center text-sm text-slate-400">No leaderboard entries yet. You are the pioneer!</td></tr>`;
+
+        parentDiv.innerHTML = `
+          <div class="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6 sm:space-y-8 animate-fade-in-up">
+            <!-- 1. HERO SCOREBOARD CARD (Minimalist Editorial Layout) -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-[0_1px_3px_rgba(15,23,42,0.04),0_12px_32px_-12px_rgba(15,23,42,0.08)] overflow-hidden fb-print-break">
+              <!-- Top Brand Accent Rule -->
+              <div class="h-1 w-full bg-[#009689]"></div>
+
+              <!-- Primary Header & Band Score Row -->
+              <div class="p-6 sm:p-8 lg:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-8">
+                <!-- Left Editorial Summary -->
+                <div class="flex-1 text-center lg:text-left space-y-3.5">
+                  <div class="flex flex-wrap items-center justify-center lg:justify-start gap-2 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
+                    <span class="inline-flex items-center gap-1.5 text-[#009689]">
+                      <span class="w-1.5 h-1.5 rounded-full bg-[#009689]"></span>
+                      IELTS ${fbEsc(currentModuleId)}
+                    </span>
+                    <span class="text-slate-300">/</span>
+                    <span class="text-slate-600">${fbEsc(testTitle)}</span>
+                    ${
+                      testState.userRank
+                        ? `<span class="text-slate-300">/</span><span class="text-slate-900 font-extrabold">Rank #${testState.userRank}</span>`
+                        : ""
+                    }
+                  </div>
+
+                  <div>
+                    <h1 class="text-2xl sm:text-4xl font-extrabold text-slate-950 tracking-tight leading-tight">${fbEsc(
+                      bandMeta.headline,
+                    )}</h1>
+                    <p class="text-slate-500 text-sm sm:text-base mt-1.5 max-w-2xl mx-auto lg:mx-0 leading-relaxed">${fbEsc(
+                      bandMeta.subtitle,
+                    )}</p>
+                  </div>
+
+                  ${
+                    milestone && !isWriting
+                      ? `<div class="pt-1">
+                          <div class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-50 border border-slate-200/90 text-xs font-medium text-slate-700">
+                            <i class="fas ${
+                              milestone.achievedMax
+                                ? "fa-check-circle text-[#009689]"
+                                : "fa-arrow-up text-[#009689]"
+                            } text-[11px]"></i>
+                            <span>${
+                              milestone.achievedMax
+                                ? "Maximum Band 9.0 tier achieved"
+                                : `<strong class="text-slate-900 font-bold">${
+                                    milestone.needed
+                                  }</strong> more correct answer${
+                                    milestone.needed > 1 ? "s" : ""
+                                  } to reach <strong class="text-slate-900 font-bold">Band ${
+                                    milestone.nextBand
+                                  }</strong>`
+                            }</span>
+                          </div>
+                        </div>`
+                      : ""
+                  }
+                </div>
+
+                <!-- Right Minimalist Band Score Gauge -->
+                <div class="shrink-0 flex flex-col sm:flex-row lg:flex-col items-center justify-center gap-4 lg:gap-2.5 lg:pl-10 lg:border-l lg:border-slate-200">
+                  <div class="relative w-32 h-32 flex items-center justify-center">
+                    <svg class="w-32 h-32 -rotate-90" viewBox="0 0 140 140">
+                      <circle cx="70" cy="70" r="${ringRadius}" stroke="#e2e8f0" stroke-width="6.5" fill="none" />
+                      <circle id="fb-band-ring" cx="70" cy="70" r="${ringRadius}" stroke="${
+          bandNumeric >= 7
+            ? "#009689"
+            : bandNumeric >= 5.5
+            ? "#0284c7"
+            : "#0f172a"
+        }" stroke-width="6.5" stroke-linecap="round" fill="none" stroke-dasharray="${ringCircumference.toFixed(
+          2,
+        )}" stroke-dashoffset="${ringCircumference.toFixed(
+          2,
+        )}" data-target-offset="${targetDashOffset.toFixed(
+          2,
+        )}" class="fb-ring-progress" />
+                    </svg>
+                    <div class="absolute inset-0 flex flex-col items-center justify-center">
+                      <span class="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Band</span>
+                      <span class="text-4xl font-extrabold tracking-tight text-slate-950 tabular-nums">${
+                        Number.isNaN(parseFloat(bandScore))
+                          ? fbEsc(bandScore)
+                          : parseFloat(bandScore).toFixed(1)
+                      }</span>
+                    </div>
+                  </div>
+                  <div class="text-center sm:text-left lg:text-center">
+                    <div class="text-sm font-bold text-slate-900">${fbEsc(
+                      bandMeta.title,
+                    )}</div>
+                    <div class="text-[11px] font-semibold text-slate-500 tracking-wide">${fbEsc(
+                      bandMeta.cefr,
+                    )}</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Hairline-Divided 4-Column KPI Strip -->
+              <div class="border-t border-slate-200 grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 sm:divide-x divide-slate-200 bg-slate-50/40">
+                <div class="px-6 py-4">
+                  <div class="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">Raw Score</div>
+                  <div class="text-xl sm:text-2xl font-extrabold text-slate-950 mt-1 tabular-nums">${correctAnswers}<span class="text-sm text-slate-400 font-semibold"> / ${totalCount}</span></div>
+                </div>
+                <div class="px-6 py-4">
+                  <div class="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">Accuracy</div>
+                  <div class="text-xl sm:text-2xl font-extrabold text-[#009689] mt-1 tabular-nums">${percentage}%</div>
+                </div>
+                <div class="px-6 py-4">
+                  <div class="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">${
+                    isWriting ? "Tasks" : "Breakdown"
+                  }</div>
+                  <div class="text-xs font-semibold text-slate-600 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+                    ${
+                      isWriting
+                        ? `<span class="text-slate-900 font-bold">${totalCount} Submitted</span>`
+                        : `<span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><strong class="text-slate-900">${exactCorrect}</strong> Correct</span>
+                           <span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span><strong class="text-slate-900">${exactWrong}</strong> Wrong</span>
+                           <span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span><strong class="text-slate-900">${exactSkipped}</strong> Skipped</span>`
+                    }
+                  </div>
+                </div>
+                <div class="px-6 py-4">
+                  <div class="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">Time &amp; Pace</div>
+                  <div class="flex items-baseline gap-2 mt-1">
+                    <span class="text-xl sm:text-2xl font-extrabold text-slate-950 tabular-nums">${formattedTimeTaken}</span>
+                    <span class="text-[11px] font-medium text-slate-400">${avgSecPerQ}s / q</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Clean Action Footer -->
+              <div class="px-6 sm:px-8 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 fb-no-print">
+                <div class="flex flex-wrap items-center gap-2">
+                  <a href="mock-test-category?module=${fbEsc(
+                    currentModuleId,
+                  )}" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors">
+                    <i class="fas fa-arrow-left text-[11px]"></i> Back to Tests
+                  </a>
+                  <a href="daily-leaderboard" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors">
+                    <i class="fas fa-trophy text-amber-500 text-[11px]"></i> Leaderboard
+                  </a>
+                  ${
+                    testState.isStaffModerator
+                      ? `<button type="button" onclick="window.location.href='mock-test?module=${fbEsc(
+                          currentModuleId,
+                        )}&test=${fbEsc(
+                          currentTestId,
+                        )}'" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#009689] hover:bg-[#007a6e] text-white text-xs font-semibold transition-colors cursor-pointer">
+                          <i class="fas fa-redo text-[11px]"></i> Retake (Staff)
+                        </button>`
+                      : ""
+                  }
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" id="fb-copy-score-btn" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors cursor-pointer">
+                    <i class="fas fa-copy text-[11px] text-slate-400"></i> Copy Summary
+                  </button>
+                  <button type="button" id="fb-print-report-btn" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer">
+                    <i class="fas fa-print text-[11px]"></i> Save / Print PDF
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            ${
+              !isWriting && hasDetailedAnswers
+                ? `
+            <!-- 2. 40-QUESTION INTERACTIVE HEATMAP -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4 fb-no-print">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 class="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                    <i class="fas fa-th text-indigo-600"></i> Question Performance Map
+                  </h2>
+                  <p class="text-xs text-slate-500">Click any question number below to jump straight to its detailed answer &amp; explanation.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-3 text-[11px] font-bold">
+                  <span class="inline-flex items-center gap-1.5 text-slate-600"><span class="w-3 h-3 rounded bg-emerald-500 inline-block"></span> Correct (${exactCorrect})</span>
+                  <span class="inline-flex items-center gap-1.5 text-slate-600"><span class="w-3 h-3 rounded bg-rose-500 inline-block"></span> Wrong (${exactWrong})</span>
+                  ${
+                    exactPartial > 0
+                      ? `<span class="inline-flex items-center gap-1.5 text-slate-600"><span class="w-3 h-3 rounded bg-amber-400 inline-block"></span> Partial (${exactPartial})</span>`
+                      : ""
+                  }
+                  <span class="inline-flex items-center gap-1.5 text-slate-600"><span class="w-3 h-3 rounded bg-slate-200 inline-block"></span> Skipped (${exactSkipped})</span>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 ${
+                sectionStats.length >= 4 ? "xl:grid-cols-4" : "xl:grid-cols-3"
+              } gap-3">
+                ${heatmapSectionsHtml}
+              </div>
+            </div>
+
+            <!-- 3. DIAGNOSTIC ANALYTICS GRID -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 fb-print-break">
+              <!-- Section / Part Mastery -->
+              <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
+                <h3 class="text-sm font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-2">
+                  <i class="fas fa-layer-group text-sky-600"></i> Section Accuracy
+                </h3>
+                <div class="space-y-4">${sectionBarsHtml}</div>
+              </div>
+
+              <!-- Question Type Breakdown -->
+              <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
+                <h3 class="text-sm font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-2">
+                  <i class="fas fa-chart-pie text-indigo-600"></i> Question-Type Mastery
+                </h3>
+                <div class="space-y-3.5">${typeBarsHtml}</div>
+              </div>
+
+              <!-- Personalized Coach Insights -->
+              <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-3.5">
+                <h3 class="text-sm font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-2">
+                  <i class="fas fa-brain text-emerald-600"></i> Smart Coach Insights
+                </h3>
+                <div class="space-y-2.5">
+                  ${coachTips
+                    .map(
+                      (tip) => `
+                    <div class="p-3 rounded-xl border ${
+                      tip.bg
+                    } text-xs text-slate-700 leading-relaxed flex items-start gap-2.5">
+                      <i class="${tip.icon} mt-0.5 text-sm shrink-0"></i>
+                      <div>
+                        <div class="font-extrabold text-slate-900 mb-0.5">${fbEsc(
+                          tip.title,
+                        )}</div>
+                        <div>${tip.body}</div>
+                      </div>
+                    </div>
+                  `,
+                    )
+                    .join("")}
+                </div>
+              </div>
+            </div>
+
+            <!-- 4. INTERACTIVE QUESTION-BY-QUESTION REVIEW -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-5">
+              <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                <div>
+                  <h2 class="text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2">
+                    <i class="fas fa-clipboard-list text-indigo-600"></i> Detailed Answer Review
+                  </h2>
+                  <p class="text-xs text-slate-500 mt-0.5">Filter by mistakes or section to study faster.</p>
+                </div>
+
+                <!-- Filter Bar -->
+                <div class="flex flex-wrap items-center gap-2 fb-no-print" id="fb-review-controls">
+                  <button type="button" data-fb-status="all" class="fb-status-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white transition-colors cursor-pointer">All (${
+                    items.length
+                  })</button>
+                  <button type="button" data-fb-status="incorrect" class="fb-status-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer">Incorrect (${
+                    exactWrong + exactPartial
+                  })</button>
+                  <button type="button" data-fb-status="unattempted" class="fb-status-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer">Skipped (${exactSkipped})</button>
+                  <button type="button" data-fb-status="correct" class="fb-status-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 transition-colors cursor-pointer">Correct (${exactCorrect})</button>
+
+                  <select id="fb-section-filter" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none">
+                    <option value="all">All Sections</option>
+                    ${sectionStats
+                      .map(
+                        (s) =>
+                          `<option value="${fbEsc(s.label)}">${fbEsc(
+                            s.label,
+                          )}</option>`,
+                      )
+                      .join("")}
+                  </select>
+
+                  <div class="relative">
+                    <i class="fas fa-search absolute left-2.5 top-2 text-slate-400 text-[11px]"></i>
+                    <input type="text" id="fb-search-input" placeholder="Search Q# or word..." class="pl-7 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs w-40 outline-none focus:ring-2 focus:ring-indigo-500">
+                  </div>
+                </div>
+              </div>
+
+              <div id="fb-review-list" class="space-y-3"></div>
+            </div>
+            `
+                : isWriting
+                ? `<div class="space-y-5">${writingReviewHtml}</div>`
+                : `<div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 text-center text-sm text-slate-500">
+                    Detailed per-question answer review is available when signed in during test submission.
+                  </div>`
+            }
+
+            <!-- 5. TEST LEADERBOARD -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden fb-print-break">
+              <div class="px-5 sm:px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                    <i class="fas fa-ranking-star text-amber-500"></i> Test Leaderboard (Top 10)
+                  </h2>
+                  <p class="text-xs text-slate-500">Ranked by highest Band Score and fastest completion time.</p>
+                </div>
+                ${
+                  testState.userRank
+                    ? `<span class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-extrabold">Your Standing: #${testState.userRank}</span>`
+                    : ""
+                }
+              </div>
+              <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-slate-100 text-left">
+                  <thead class="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th class="px-4 sm:px-6 py-3">Rank</th>
+                      <th class="px-4 sm:px-6 py-3">Candidate</th>
+                      <th class="px-4 sm:px-6 py-3">Band Score</th>
+                      <th class="px-4 sm:px-6 py-3">Time</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">${leaderboardRowsHtml}</tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        `;
+
+        // Trigger smooth SVG Ring & Progress Bar animations
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            const ring = document.getElementById("fb-band-ring");
+            if (ring && ring.dataset.targetOffset) {
+              ring.style.strokeDashoffset = ring.dataset.targetOffset;
+            }
+            document.querySelectorAll(".fb-bar-fill").forEach((bar) => {
+              if (bar.dataset.targetWidth) {
+                bar.style.width = bar.dataset.targetWidth;
+              }
+            });
+          });
+        });
+
+        // Copy Score Summary & Print PDF Actions
+        document
+          .getElementById("fb-print-report-btn")
+          ?.addEventListener("click", () => {
+            window.print();
+          });
+        document
+          .getElementById("fb-copy-score-btn")
+          ?.addEventListener("click", () => {
+            const summaryText = `IELTS Mahir Mock Test Report\nTest: ${testTitle}\nBand Score: ${bandScore} (${bandMeta.title})\nRaw Score: ${correctAnswers}/${totalCount} (${percentage}%)\nTime Taken: ${formattedTimeTaken}`;
+            if (navigator.clipboard?.writeText) {
+              navigator.clipboard.writeText(summaryText).then(() => {
+                showToast("Score summary copied to clipboard!", "success");
+              });
+            } else {
+              showToast("Score copied!", "success");
+            }
+          });
+
+        // Interactive Question Review Rendering & Filtering
+        if (!isWriting && hasDetailedAnswers) {
+          let activeStatusFilter = "all";
+          let activeSectionFilter = "all";
+          let activeSearch = "";
+
+          const renderReviewCards = () => {
+            const listEl = document.getElementById("fb-review-list");
+            if (!listEl) return;
+            const filtered = items.filter((it) => {
+              if (activeStatusFilter === "incorrect") {
+                if (it.status !== "incorrect" && it.status !== "partial")
+                  return false;
+              } else if (
+                activeStatusFilter !== "all" &&
+                it.status !== activeStatusFilter
+              ) {
+                return false;
+              }
+              if (
+                activeSectionFilter !== "all" &&
+                it.secLabel !== activeSectionFilter
+              ) {
+                return false;
+              }
+              if (activeSearch) {
+                const hay = `${it.numberLabel} ${it.prompt} ${it.userDisplay} ${it.correctDisplay} ${it.qType}`.toLowerCase();
+                if (!hay.includes(activeSearch)) return false;
+              }
+              return true;
+            });
+
+            if (filtered.length === 0) {
+              const emptyText =
+                activeStatusFilter === "incorrect" &&
+                exactWrong + exactPartial === 0
+                  ? "Zero mistakes! Every attempted question was answered accurately."
+                  : "No questions match the selected filter.";
+              listEl.innerHTML = `<div class="p-8 text-center text-sm font-medium text-slate-500 bg-slate-50 rounded-2xl border border-dashed border-slate-200">${emptyText}</div>`;
+              return;
+            }
+
+            listEl.innerHTML = filtered
+              .map((it) => {
+                const borderStyle =
+                  it.status === "correct"
+                    ? "border-emerald-200 bg-emerald-50/25"
+                    : it.status === "partial"
+                    ? "border-amber-200 bg-amber-50/30"
+                    : it.status === "unattempted"
+                    ? "border-slate-200 bg-slate-50/60"
+                    : "border-rose-200 bg-rose-50/30";
+                const statusBadge =
+                  it.status === "correct"
+                    ? `<span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold"><i class="fas fa-check mr-1"></i>Correct</span>`
+                    : it.status === "partial"
+                    ? `<span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-extrabold">Partial (${it.earned}/${it.possible})</span>`
+                    : it.status === "unattempted"
+                    ? `<span class="px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 text-[11px] font-bold">Skipped</span>`
+                    : `<span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 text-[11px] font-extrabold"><i class="fas fa-times mr-1"></i>Incorrect</span>`;
+                const userBoxCls =
+                  it.status === "correct"
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                    : it.status === "partial"
+                    ? "bg-amber-50 border-amber-200 text-amber-900"
+                    : it.status === "unattempted"
+                    ? "bg-slate-100 border-slate-200 text-slate-500 italic"
+                    : "bg-rose-50 border-rose-200 text-rose-900";
+
+                return `
+                  <div id="fb-card-${fbEsc(
+                    it.numberLabel,
+                  )}" class="rounded-2xl border p-4 sm:p-5 transition-all fb-print-break ${borderStyle}">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-extrabold">Q${fbEsc(
+                          it.numberLabel,
+                        )}</span>
+                        <span class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[11px] font-bold text-slate-600">${fbEsc(
+                          it.secLabel,
+                        )}</span>
+                        <span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[11px] font-semibold">${fbEsc(
+                          it.qType,
+                        )}</span>
+                      </div>
+                      ${statusBadge}
+                    </div>
+
+                    <p class="text-sm font-semibold text-slate-800 leading-relaxed mb-3">${fbEsc(
+                      it.prompt,
+                    )}</p>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div class="rounded-xl border p-3 ${userBoxCls}">
+                        <div class="text-[10px] font-extrabold uppercase tracking-wider opacity-70 mb-0.5">Your Answer</div>
+                        <div class="text-xs sm:text-sm font-bold break-words">${fbEsc(
+                          it.userDisplay,
+                        )}</div>
+                      </div>
+                      <div class="rounded-xl border border-emerald-200 bg-white p-3 text-emerald-900">
+                        <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-600 mb-0.5">Accepted Answer</div>
+                        <div class="text-xs sm:text-sm font-bold break-words">${fbEsc(
+                          it.correctDisplay,
+                        )}</div>
+                      </div>
+                    </div>
+
+                    ${
+                      it.explanation
+                        ? `<div class="mt-3 p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-slate-700 leading-relaxed"><strong class="text-sky-900"><i class="fas fa-info-circle mr-1"></i>Explanation:</strong> ${fbEsc(
+                            fbStripHtml(it.explanation),
+                          )}</div>`
+                        : ""
+                    }
+                  </div>
+                `;
+              })
+              .join("");
+          };
+
+          const syncFilterButtons = () => {
+            document.querySelectorAll(".fb-status-btn").forEach((btn) => {
+              const active = btn.dataset.fbStatus === activeStatusFilter;
+              btn.className = active
+                ? "fb-status-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white transition-colors cursor-pointer"
+                : "fb-status-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer";
+            });
+          };
+
+          document
+            .getElementById("fb-review-controls")
+            ?.addEventListener("click", (e) => {
+              const btn = e.target.closest(".fb-status-btn");
+              if (!btn) return;
+              activeStatusFilter = btn.dataset.fbStatus;
+              syncFilterButtons();
+              renderReviewCards();
+            });
+
+          document
+            .getElementById("fb-section-filter")
+            ?.addEventListener("change", (e) => {
+              activeSectionFilter = e.target.value;
+              renderReviewCards();
+            });
+
+          document
+            .getElementById("fb-search-input")
+            ?.addEventListener("input", (e) => {
+              activeSearch = e.target.value.toLowerCase().trim();
+              renderReviewCards();
+            });
+
+          // Heatmap click -> auto-reset filter if needed and jump smoothly to card
+          document.querySelectorAll(".fb-jump-pill").forEach((pill) => {
+            pill.addEventListener("click", () => {
+              const targetNum = pill.dataset.jumpQ;
+              if (
+                activeStatusFilter !== "all" ||
+                activeSectionFilter !== "all" ||
+                activeSearch
+              ) {
+                activeStatusFilter = "all";
+                activeSectionFilter = "all";
+                activeSearch = "";
+                const sel = document.getElementById("fb-section-filter");
+                const inp = document.getElementById("fb-search-input");
+                if (sel) sel.value = "all";
+                if (inp) inp.value = "";
+                syncFilterButtons();
+                renderReviewCards();
+              }
+              const card = document.getElementById(`fb-card-${targetNum}`);
+              if (card) {
+                card.scrollIntoView({ behavior: "smooth", block: "center" });
+                card.classList.add("ring-2", "ring-indigo-500");
+                setTimeout(
+                  () => card.classList.remove("ring-2", "ring-indigo-500"),
+                  1400,
+                );
+              }
+            });
+          });
+
+          renderReviewCards();
+        }
+      }
+
       function renderMockTestFeedbackSection(parentDiv) {
         if (!currentTest || !testState.userResultDoc) {
           parentDiv.innerHTML =
             "<p class='text-center text-red-500'>No results data available. Please complete a mock test first.</p>";
           return;
         }
+        return renderAwesomeFeedbackDashboard(parentDiv);
 
         const {
           testTitle,
@@ -4384,11 +6238,13 @@
                                                 const userAnswerDisplay =
                                                   userAnswers[questionId] ||
                                                   "Unattempted";
-                                                const correctAnswerDisplay =
-                                                  item.correctAnswer;
-                                                const isCorrect =
-                                                  userAnswerDisplay ===
-                                                  correctAnswerDisplay;
+                                                const correctAnswerDisplay = formatCorrectAnswerDisplay(
+                                                  item.correctAnswer,
+                                                );
+                                                const isCorrect = isIeltsAnswerMatch(
+                                                  userAnswerDisplay,
+                                                  item.correctAnswer,
+                                                );
                                                 return `
                                                 <div class="p-4 rounded-lg border ${
                                                   isCorrect
@@ -4420,11 +6276,13 @@
                                                 const userAnswerDisplay =
                                                   userAnswers[question.id] ||
                                                   "Unattempted";
-                                                const correctAnswerDisplay =
-                                                  question.correctAnswer;
-                                                const isCorrect =
-                                                  userAnswerDisplay ===
-                                                  correctAnswerDisplay;
+                                                const correctAnswerDisplay = formatCorrectAnswerDisplay(
+                                                  question.correctAnswer,
+                                                );
+                                                const isCorrect = isIeltsAnswerMatch(
+                                                  userAnswerDisplay,
+                                                  question.correctAnswer,
+                                                );
                                                 return `
                                                 <div class="p-4 rounded-lg border ${
                                                   isCorrect
@@ -4466,11 +6324,14 @@
                                           qGroup.questions.length > 0
                                         ) {
                                           groupReviewHtml = qGroup.questions
-                                            .map(
-                                              (question) => `
+                                            .map((question) => {
+                                              const isTfCorrect = isIeltsAnswerMatch(
+                                                userAnswers[question.id],
+                                                question.correctAnswer,
+                                              );
+                                              return `
                                                 <div class="p-4 rounded-lg border ${
-                                                  userAnswers[question.id] ===
-                                                  question.correctAnswer
+                                                  isTfCorrect
                                                     ? "border-green-300 bg-green-50"
                                                     : "border-red-300 bg-red-50"
                                                 }">
@@ -4481,10 +6342,7 @@
                                                     </p>
                                                     <p class="text-sm text-gray-700">
                                                         Your Answer: <span class="${
-                                                          userAnswers[
-                                                            question.id
-                                                          ] ===
-                                                          question.correctAnswer
+                                                          isTfCorrect
                                                             ? "correct-answer"
                                                             : "incorrect-answer"
                                                         }">${
@@ -4498,8 +6356,8 @@
                                                         }</span>
                                                     </p>
                                                 </div>
-                                            `,
-                                            )
+                                            `;
+                                            })
                                             .join("");
                                         }
                                       } else if (
@@ -4511,15 +6369,25 @@
                                           qGroup.questions.length > 0
                                         ) {
                                           const question = qGroup.questions[0]; // Assuming one question object for this type
-                                          const userAnsArr =
-                                            userAnswers[question.id] || [];
-                                          const correctAnsArr =
-                                            question.correctAnswer || [];
+                                          const userAnsArr = (
+                                            userAnswers[question.id] || []
+                                          ).map((a) =>
+                                            String(a).trim().toUpperCase(),
+                                          );
+                                          const correctAnsArr = (
+                                            question.correctAnswer || []
+                                          ).map((a) =>
+                                            String(a).trim().toUpperCase(),
+                                          );
                                           const userAnswerDisplay =
                                             userAnsArr.length > 0
-                                              ? userAnsArr.sort().join(", ")
+                                              ? [...userAnsArr]
+                                                  .sort()
+                                                  .join(", ")
                                               : "Unattempted";
-                                          const correctAnswerDisplay = correctAnsArr
+                                          const correctAnswerDisplay = [
+                                            ...correctAnsArr,
+                                          ]
                                             .sort()
                                             .join(", ");
 
@@ -4584,11 +6452,13 @@
                                               const userAnswerDisplay =
                                                 userAnswers[question.id] ||
                                                 "Unattempted";
-                                              const correctAnswerDisplay =
-                                                question.correctAnswer;
-                                              const isCorrect =
-                                                userAnswerDisplay ===
-                                                correctAnswerDisplay;
+                                              const correctAnswerDisplay = formatCorrectAnswerDisplay(
+                                                question.correctAnswer,
+                                              );
+                                              const isCorrect = isIeltsAnswerMatch(
+                                                userAnswerDisplay,
+                                                question.correctAnswer,
+                                              );
                                               return `
                                                 <div class="p-4 rounded-lg border ${
                                                   isCorrect
@@ -4636,25 +6506,13 @@
                                                 qGroup.questions[0]
                                                   .correctAnswer[subQuestionId];
 
-                                              let subCorrectAnswerDisplay = "";
-                                              let subIsCorrect = false;
-                                              if (
-                                                Array.isArray(subCorrectAnswer)
-                                              ) {
-                                                subCorrectAnswerDisplay = subCorrectAnswer.join(
-                                                  " / ",
-                                                );
-                                                subIsCorrect = subCorrectAnswer.some(
-                                                  (ans) =>
-                                                    ans.toLowerCase() ===
-                                                    subUserAnswer.toLowerCase(),
-                                                );
-                                              } else {
-                                                subCorrectAnswerDisplay = subCorrectAnswer;
-                                                subIsCorrect =
-                                                  subUserAnswer.toLowerCase() ===
-                                                  subCorrectAnswerDisplay.toLowerCase();
-                                              }
+                                              const subCorrectAnswerDisplay = formatCorrectAnswerDisplay(
+                                                subCorrectAnswer,
+                                              );
+                                              const subIsCorrect = isIeltsAnswerMatch(
+                                                subUserAnswer,
+                                                subCorrectAnswer,
+                                              );
 
                                               const displayQuestionNumber = subQuestionId.replace(
                                                 "q",
@@ -4729,11 +6587,13 @@
                                                 userAnswerDisplay =
                                                   userAnswers[question.id] ||
                                                   "Unattempted";
-                                                correctAnswerDisplay =
-                                                  question.correctAnswer;
-                                                isCorrect =
-                                                  userAnswerDisplay ===
-                                                  correctAnswerDisplay;
+                                                correctAnswerDisplay = formatCorrectAnswerDisplay(
+                                                  question.correctAnswer,
+                                                );
+                                                isCorrect = isMcqAnswerMatch(
+                                                  userAnswerDisplay,
+                                                  question.correctAnswer,
+                                                );
                                               } else if (
                                                 question.type ===
                                                   "fill_in_the_blank" ||
@@ -4753,29 +6613,13 @@
                                                   "Unattempted";
                                                 const correctAnswer =
                                                   question.correctAnswer;
-                                                correctAnswerDisplay = "";
-                                                isCorrect = false;
-
-                                                if (
-                                                  Array.isArray(correctAnswer)
-                                                ) {
-                                                  // If it's an array, join the answers with "or" for display
-                                                  correctAnswerDisplay = correctAnswer.join(
-                                                    " / ",
-                                                  );
-                                                  // Check if the user's answer is one of the correct ones
-                                                  isCorrect = correctAnswer.some(
-                                                    (ans) =>
-                                                      ans.toLowerCase() ===
-                                                      userAnswerDisplay.toLowerCase(),
-                                                  );
-                                                } else {
-                                                  // If it's a single string
-                                                  correctAnswerDisplay = correctAnswer;
-                                                  isCorrect =
-                                                    userAnswerDisplay.toLowerCase() ===
-                                                    correctAnswerDisplay.toLowerCase();
-                                                }
+                                                correctAnswerDisplay = formatCorrectAnswerDisplay(
+                                                  correctAnswer,
+                                                );
+                                                isCorrect = isIeltsAnswerMatch(
+                                                  userAnswerDisplay,
+                                                  correctAnswer,
+                                                );
                                               } else if (
                                                 question.type === "flow_chart"
                                               ) {
@@ -4802,28 +6646,13 @@
                                                           subQuestionId
                                                         ];
 
-                                                      let subCorrectAnswerDisplay =
-                                                        "";
-                                                      let subIsCorrect = false;
-                                                      if (
-                                                        Array.isArray(
-                                                          subCorrectAnswer,
-                                                        )
-                                                      ) {
-                                                        subCorrectAnswerDisplay = subCorrectAnswer.join(
-                                                          " / ",
-                                                        );
-                                                        subIsCorrect = subCorrectAnswer.some(
-                                                          (ans) =>
-                                                            ans.toLowerCase() ===
-                                                            subUserAnswer.toLowerCase(),
-                                                        );
-                                                      } else {
-                                                        subCorrectAnswerDisplay = subCorrectAnswer;
-                                                        subIsCorrect =
-                                                          subUserAnswer.toLowerCase() ===
-                                                          subCorrectAnswerDisplay.toLowerCase();
-                                                      }
+                                                      const subCorrectAnswerDisplay = formatCorrectAnswerDisplay(
+                                                        subCorrectAnswer,
+                                                      );
+                                                      const subIsCorrect = isIeltsAnswerMatch(
+                                                        subUserAnswer,
+                                                        subCorrectAnswer,
+                                                      );
 
                                                       const displayQuestionNumber = subQuestionId.replace(
                                                         "q",
@@ -5112,6 +6941,9 @@
       async function renderApp() {
         const appDiv = document.getElementById("app");
         const body = document.body;
+        if (!testState.testCompleted) {
+          body.classList.remove("results-view-active");
+        }
         const audioPlayerWrapper = document.getElementById(
           "fixed-audio-player-wrapper",
         );
@@ -5195,6 +7027,7 @@
           if (mobilePaletteWrapper) mobilePaletteWrapper.style.display = "none";
           body.classList.remove("listening-body-padding");
         } else if (testState.testCompleted) {
+          stopTestAudio();
           renderMockTestFeedbackSection(appDiv);
           // Hide audio player and mobile palette header when results are shown
           audioPlayerWrapper.style.display = "none";
@@ -6657,6 +8490,7 @@
           );
           if (testQuestionsContainer) {
             testQuestionsContainer.addEventListener("input", (event) => {
+              if (event.target.getAttribute("oninput")) return;
               // For text inputs (fill-in-the-blank, map labeling, table inputs, writing textareas)
               if (
                 (event.target.tagName === "INPUT" &&
@@ -6665,14 +8499,14 @@
                 (event.target.tagName === "TEXTAREA" &&
                   event.target.id.startsWith("writing-response-"))
               ) {
-                const questionId = event.target.id.replace(
-                  "writing-response-",
-                  "",
-                ); // For writing tasks, ID is task.id
+                const questionId = event.target.id.startsWith("q-")
+                  ? event.target.id.substring(2)
+                  : event.target.id.replace("writing-response-", "");
                 handleAnswerInput(questionId, event.target.value);
               }
             });
             testQuestionsContainer.addEventListener("change", (event) => {
+              if (event.target.getAttribute("onchange")) return;
               // For radio buttons (MCQ, True/False/Not Given)
               if (
                 event.target.tagName === "INPUT" &&
@@ -8206,6 +10040,7 @@
                       questionPaletteItems.length,
                     );
 
+                    testState.audioStopped = false;
                     const audioPlayer = document.getElementById(
                       "test-audio-player",
                     );
@@ -8216,6 +10051,15 @@
                       if (currentModuleId === "listening") {
                         // The 'loadeddata' event ensures we can get the duration and play the audio.
                         audioPlayer.addEventListener("loadeddata", () => {
+                          if (
+                            testState.audioStopped ||
+                            testState.testCompleted ||
+                            testState.accessDenied ||
+                            testState.alreadyCompleted
+                          ) {
+                            return;
+                          }
+
                           // Restore saved time if it exists
                           if (testState.audioCurrentTime > 0) {
                             audioPlayer.currentTime =
@@ -8224,6 +10068,11 @@
 
                           // Auto-start the audio automatically without showing any prompts
                           const attemptAutoplay = () => {
+                            if (
+                              testState.audioStopped ||
+                              testState.testCompleted
+                            )
+                              return;
                             let playPromise = audioPlayer.play();
 
                             if (playPromise !== undefined) {
@@ -8231,7 +10080,14 @@
                                 // If the browser strictly blocks autoplay on a fresh load,
                                 // it will silently wait for the user's first natural interaction (like scrolling or typing an answer) to unlock and play.
                                 const silentUnlock = () => {
-                                  audioPlayer.play().catch(() => {});
+                                  if (
+                                    !testState.audioStopped &&
+                                    !testState.testCompleted &&
+                                    !testState.accessDenied &&
+                                    !testState.alreadyCompleted
+                                  ) {
+                                    audioPlayer.play().catch(() => {});
+                                  }
                                   [
                                     "click",
                                     "keydown",
@@ -8264,10 +10120,15 @@
 
                         // Initialize lastTime with the restored time to prevent the anti-seek from resetting it
                         let lastTime = testState.audioCurrentTime || 0;
-                        // 1. Prevent pausing (added safe catch to prevent console spam)
+                        // 1. Prevent pausing ONLY while the test is actively running
                         audioPlayer.addEventListener("pause", () => {
-                          // Silently resume if a pause is attempted before the audio ends.
-                          if (!audioPlayer.ended) {
+                          if (
+                            !audioPlayer.ended &&
+                            !testState.audioStopped &&
+                            !testState.testCompleted &&
+                            !testState.accessDenied &&
+                            !testState.alreadyCompleted
+                          ) {
                             let forcePlay = audioPlayer.play();
                             if (forcePlay !== undefined) {
                               forcePlay.catch((e) => {

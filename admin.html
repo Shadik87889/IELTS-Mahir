@@ -7557,57 +7557,598 @@ const WRITING_SUBMISSIONS_HTML = `
       // --- END: DEDICATED COURSE & BATCH BULK TEST ACCESS ---
       // ==========================================
 
-      // --- WRITING SUBMISSIONS LOGIC ---
+     // --- WRITING SUBMISSIONS LOGIC (ADVANCED EXAMINER STUDIO) ---
+      let cachedWritingCatalog = null;
+
+      async function getWritingCatalogForGrading() {
+        if (cachedWritingCatalog && cachedWritingCatalog.length) return cachedWritingCatalog;
+        let list = [];
+        for (const p of ["./writing-test-data.js", "/writing-test-data.js"]) {
+          if (list.length) break;
+          try {
+            const mod = await import(p);
+            const arr = mod?.allWritingTests || mod?.default;
+            if (Array.isArray(arr) && arr.length) list = arr;
+          } catch (e) {}
+        }
+        if (!list.length) {
+          for (const p of ["./mock-test-data.js", "/mock-test-data.js"]) {
+            if (list.length) break;
+            try {
+              const mod = await import(p);
+              const arr = (mod?.allMockTests || []).filter(t => (t.moduleId || t.module) === "writing");
+              if (arr.length) list = arr;
+            } catch (e) {}
+          }
+        }
+        cachedWritingCatalog = list;
+        return list;
+      }
+
+      function wrEsc(str) {
+        return String(str ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function wrAnalyzeEssay(text) {
+        const clean = String(text || "").trim();
+        if (!clean) return { words: 0, paragraphs: 0, sentences: 0, avgSentenceLen: 0, vocabDiversity: 0 };
+        const wordsArr = clean.split(/\s+/).filter(Boolean);
+        const words = wordsArr.length;
+        const paragraphs = clean.split(/\n+/).map(p => p.trim()).filter(Boolean).length;
+        const sentences = Math.max(1, clean.split(/[.!?]+(?:\s|$)/).map(s => s.trim()).filter(Boolean).length);
+        const avgSentenceLen = Math.round(words / sentences);
+        const uniqueWords = new Set(wordsArr.map(w => w.toLowerCase().replace(/[^a-z0-9'-]/g, "")).filter(Boolean)).size;
+        const vocabDiversity = words > 0 ? Math.round((uniqueWords / words) * 100) : 0;
+        return { words, paragraphs, sentences, avgSentenceLen, vocabDiversity };
+      }
+
+      function roundOfficialIeltsBand(raw) {
+        if (!raw || Number.isNaN(raw)) return null;
+        return Math.round(raw * 2) / 2;
+      }
+
       window.openGradeWritingModal = async (submissionId) => {
           if (!isAuthReady) return showMessage("Firebase not ready.");
           try {
-              const docSnap = await getDoc(doc(db, "artifacts", appId, "public", "data", "writingSubmissions", submissionId));
+              const [docSnap, catalog] = await Promise.all([
+                getDoc(doc(db, "artifacts", appId, "public", "data", "writingSubmissions", submissionId)),
+                getWritingCatalogForGrading()
+              ]);
               if (!docSnap.exists()) return showMessage("Submission not found.");
               const sub = docSnap.data();
 
-              const modalHtml = `
-              <div id="grade-writing-modal" class="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center z-[1050] p-4">
-                  <div class="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
-                      <div class="p-6 border-b border-gray-200 flex justify-between items-center bg-gray-50">
-                          <h3 class="text-2xl font-bold text-gray-800">Grade: ${sub.testTitle}</h3>
-                          <button onclick="document.getElementById('grade-writing-modal').remove()" class="text-gray-500 hover:text-red-500 text-2xl leading-none">&times;</button>
-                      </div>
-                      <div class="p-6 overflow-y-auto flex-1 bg-gray-100">
-                          <div class="mb-4 text-sm text-gray-600">
-                              <strong>Student:</strong> ${sub.userName} (${sub.userEmail})<br>
-                              <strong>Time Taken:</strong> ${Math.floor(sub.timeTakenSeconds / 60)}m ${sub.timeTakenSeconds % 60}s
-                          </div>
-                          
-                          <div class="mb-6 bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
-                              <h4 class="font-bold text-lg text-blue-800 mb-2">Task 1 (Word Count: <span class="${sub.task1WordCount >= 150 ? 'text-green-600' : 'text-red-600'}">${sub.task1WordCount}</span>)</h4>
-                              <div class="whitespace-pre-wrap text-gray-700 text-sm font-serif p-4 bg-gray-50 rounded border border-gray-100 min-h-[100px]">${sub.task1Response || '<em>No response</em>'}</div>
-                          </div>
+              // Locate the matching Writing Test questions from writing-test-data.js
+              const targetTestId = String(sub.testId || "").toLowerCase().trim();
+              const targetTitle = String(sub.testTitle || "").toLowerCase().trim();
+              let matchedTest = catalog.find(t => String(t.id || "").toLowerCase().trim() === targetTestId);
+              if (!matchedTest && targetTitle) {
+                matchedTest = catalog.find(t => String(t.title || "").toLowerCase().trim() === targetTitle);
+              }
+              if (!matchedTest && targetTitle) {
+                const numMatch = targetTitle.match(/\d+/);
+                if (numMatch) {
+                  matchedTest = catalog.find(t => String(t.title || "").includes(numMatch[0]) || String(t.id || "").endsWith(`-${numMatch[0]}`));
+                }
+              }
 
-                          <div class="mb-6 bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
-                              <h4 class="font-bold text-lg text-purple-800 mb-2">Task 2 (Word Count: <span class="${sub.task2WordCount >= 250 ? 'text-green-600' : 'text-red-600'}">${sub.task2WordCount}</span>)</h4>
-                              <div class="whitespace-pre-wrap text-gray-700 text-sm font-serif p-4 bg-gray-50 rounded border border-gray-100 min-h-[150px]">${sub.task2Response || '<em>No response</em>'}</div>
-                          </div>
+              const t1Sec = matchedTest?.sections?.[0] || null;
+              const t2Sec = matchedTest?.sections?.[1] || null;
+              const t1PromptHtml = t1Sec?.instructions
+                ? t1Sec.instructions
+                : `<p class="text-slate-400 italic text-xs">Task 1 question prompt not found for "${wrEsc(sub.testTitle || sub.testId || "this test")}".</p>`;
+              const t2PromptHtml = t2Sec?.instructions
+                ? t2Sec.instructions
+                : `<p class="text-slate-400 italic text-xs">Task 2 question prompt not found for "${wrEsc(sub.testTitle || sub.testId || "this test")}".</p>`;
 
-                          <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
-                              <h4 class="font-bold text-lg text-gray-800 mb-3">Your Evaluation</h4>
-                              <div class="mb-4">
-                                  <label class="block text-sm font-semibold text-gray-700 mb-1">Overall Band Score</label>
-                                  <input type="number" id="eval-band-score" step="0.5" min="0" max="9" class="w-32 px-3 py-2 border border-gray-300 rounded focus:ring-red-500 focus:border-red-500" value="${sub.bandScore || ''}" placeholder="e.g., 7.5">
-                              </div>
-                              <div>
-                                  <label class="block text-sm font-semibold text-gray-700 mb-1">Detailed Feedback</label>
-                                  <textarea id="eval-feedback" rows="6" class="w-full px-3 py-2 border border-gray-300 rounded focus:ring-red-500 focus:border-red-500" placeholder="Provide feedback on Task Achievement, Coherence, Lexical Resource, and Grammar...">${sub.feedback || ''}</textarea>
-                              </div>
-                          </div>
+              const t1Stats = wrAnalyzeEssay(sub.task1Response);
+              const t2Stats = wrAnalyzeEssay(sub.task2Response);
+              const t1Count = sub.task1WordCount ?? t1Stats.words;
+              const t2Count = sub.task2WordCount ?? t2Stats.words;
+              const timeMin = Math.floor((sub.timeTakenSeconds || 0) / 60);
+              const timeSec = (sub.timeTakenSeconds || 0) % 60;
+              const subDate = sub.submittedAt?.toDate ? sub.submittedAt.toDate().toLocaleString() : "Recent";
+
+              const crit = sub.criteriaScores || {};
+              const c1 = crit.task1 || {};
+              const c2 = crit.task2 || {};
+
+              const SNIPPETS = {
+                task1: [
+                  "Strong, clear overview summarizing the main trends.",
+                  "Overview is missing or unclear — always include a clear summary paragraph.",
+                  "Include exact figures/comparisons to support your key features.",
+                  "Check tense consistency for historical vs. projected data.",
+                  "Good use of comparative and linking expressions."
+                ],
+                task2: [
+                  "Clear thesis statement and well-addressed prompt.",
+                  "Make sure all parts of the prompt are answered equally.",
+                  "Topic sentences clearly guide each body paragraph.",
+                  "Develop body ideas further with specific real-world examples.",
+                  "Good lexical range; watch minor grammatical/article slips."
+                ],
+                overall: [
+                  "Solid effort! Focus on sentence accuracy and cohesive flow to gain +0.5 band.",
+                  "Word count target missed — leaving an essay short lowers your Task score.",
+                  "Strong vocabulary control and clear paragraphing throughout both tasks.",
+                  "Proofread the final 3 minutes to catch verb agreement and punctuation errors."
+                ]
+              };
+
+              const buildScoreOptions = (selectedVal) => {
+                let opts = `<option value="">--</option>`;
+                for (let b = 4.0; b <= 9.0; b += 0.5) {
+                  const valStr = b.toFixed(1);
+                  const isSel = selectedVal !== undefined && selectedVal !== null && parseFloat(selectedVal) === b ? "selected" : "";
+                  opts += `<option value="${valStr}" ${isSel}>${valStr}</option>`;
+                }
+                return opts;
+              };
+
+              document.getElementById("grade-writing-modal")?.remove();
+
+            const modalHtml = `
+              <div id="grade-writing-modal" class="fixed inset-0 w-screen h-screen bg-slate-100 flex flex-col overflow-hidden z-[1050]">
+                <!-- Full-Page Studio Top Command Header -->
+                <div class="px-4 sm:px-6 h-16 border-b border-slate-200 bg-white flex items-center justify-between gap-3 shrink-0 shadow-2xs">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <button type="button" id="wr-modal-close-x" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors shrink-0 cursor-pointer">
+                      <i class="fas fa-arrow-left"></i> <span class="hidden sm:inline">Back to Queue</span>
+                    </button>
+                    <div class="h-6 w-px bg-slate-200 hidden sm:block"></div>
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-2">
+                        <h3 class="text-sm sm:text-base font-extrabold text-slate-900 truncate">${wrEsc(sub.testTitle || "Writing Evaluation")}</h3>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${sub.status === "reviewed" ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}">
+                          ${sub.status === "reviewed" ? `Reviewed · Band ${wrEsc(sub.bandScore)}` : "Pending Review"}
+                        </span>
                       </div>
-                      <div class="p-4 border-t border-gray-200 bg-white flex justify-end gap-3">
-                          <button onclick="document.getElementById('grade-writing-modal').remove()" class="px-5 py-2 bg-gray-200 text-gray-800 font-semibold rounded-lg hover:bg-gray-300 transition-colors">Cancel</button>
-                          <button onclick="submitWritingGrade('${submissionId}')" class="px-5 py-2 bg-red-600 text-white font-semibold rounded-lg hover:bg-red-700 transition-colors shadow-md">Save & Publish Score</button>
+                      <div class="text-[11px] text-slate-500 truncate hidden sm:flex items-center gap-3">
+                        <span><strong class="text-slate-700">${wrEsc(sub.userName || "Student")}</strong> (${wrEsc(sub.userEmail || "")})</span>
+                        <span>•</span>
+                        <span>Time: <strong class="text-slate-700">${timeMin}m ${timeSec}s</strong></span>
+                        <span>•</span>
+                        <span>${wrEsc(subDate)}</span>
                       </div>
+                    </div>
                   </div>
+
+                  <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" id="wr-copy-all-btn" class="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer">
+                      <i class="fas fa-copy text-slate-400"></i> Copy All
+                    </button>
+                    <button type="button" id="wr-modal-publish-btn" onclick="submitWritingGrade('${submissionId}')" class="inline-flex items-center gap-1.5 px-4 sm:px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer">
+                      <i class="fas fa-check-circle"></i> <span>Save &amp; Publish Score</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Full-Page Split Examiner Workspace -->
+                <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+                  <!-- LEFT PANE: Question Prompts & Student Essays -->
+                  <div class="lg:w-[57%] flex flex-col min-h-0 border-b lg:border-b-0 lg:border-r border-slate-200 bg-slate-50">
+                    <!-- Clean Sub-Toolbar -->
+                    <div class="px-4 sm:px-6 py-2.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                      <div class="flex items-center gap-1.5" id="wr-view-tabs">
+                        <button type="button" data-wr-tab="task1" class="wr-view-tab px-3.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white transition-colors cursor-pointer">
+                          Task 1 <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] ${t1Count >= 150 ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">${t1Count}w</span>
+                        </button>
+                        <button type="button" data-wr-tab="task2" class="wr-view-tab px-3.5 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer">
+                          Task 2 <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] ${t2Count >= 250 ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}">${t2Count}w</span>
+                        </button>
+                        <button type="button" data-wr-tab="both" class="wr-view-tab px-3.5 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer">
+                          View Both
+                        </button>
+                      </div>
+                      <div class="flex items-center gap-2">
+                        <div class="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 overflow-hidden">
+                          <button type="button" id="wr-font-dec" class="px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer" title="Smaller essay text">A-</button>
+                          <button type="button" id="wr-font-inc" class="px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-200 border-l border-slate-200 transition-colors cursor-pointer" title="Larger essay text">A+</button>
+                        </div>
+                        <button type="button" id="wr-toggle-prompts-btn" class="px-3 py-1 rounded-lg text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition-colors cursor-pointer">
+                          <i class="fas fa-eye mr-1"></i> Hide Questions
+                        </button>
+                      </div>
+                    </div>
+
+                    <!-- Scrollable Questions + Essays -->
+                    <div class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6" id="wr-left-scroll">
+                      <!-- TASK 1 BLOCK -->
+                      <div id="wr-pane-task1" class="space-y-4">
+                        <div class="wr-question-card bg-white rounded-xl border border-slate-200 border-l-4 border-l-indigo-600 shadow-2xs overflow-hidden">
+                          <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+                            <span class="text-xs font-extrabold uppercase tracking-wider text-indigo-900 flex items-center gap-1.5">
+                              <i class="fas fa-question-circle text-indigo-600"></i> Task 1 Prompt ${t1Sec?.title ? `(${wrEsc(t1Sec.title)})` : ""}
+                            </span>
+                            <span class="text-[11px] font-semibold text-slate-500">Target: ${t1Sec?.wordCountMin || 150}+ words</span>
+                          </div>
+                          <div class="p-4 sm:p-5 text-xs sm:text-sm text-slate-700 leading-relaxed prose prose-sm max-w-none wr-prompt-body [&>table]:w-full [&>table]:border-collapse [&>table_th]:bg-slate-100 [&>table_th]:border [&>table_th]:p-2 [&>table_td]:border [&>table_td]:p-2 [&_img]:max-h-80 [&_img]:mx-auto [&_img]:rounded-lg [&_img]:border [&_img]:border-slate-200 [&_img]:cursor-zoom-in">
+                            ${t1PromptHtml}
+                          </div>
+                        </div>
+
+                        <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+                          <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                              <span class="text-xs font-extrabold uppercase tracking-wider text-slate-800">Student's Task 1 Response</span>
+                              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${t1Count >= 150 ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}">
+                                ${t1Count} / 150+ words
+                              </span>
+                            </div>
+                            <button type="button" data-quote-target="task1" class="wr-quote-btn px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-[11px] font-semibold text-slate-700 transition-colors cursor-pointer" title="Highlight text in this response then click to quote it in feedback">
+                              <i class="fas fa-quote-left text-amber-500 mr-1"></i> Quote Selection
+                            </button>
+                          </div>
+                          <div class="px-4 py-2 bg-slate-50/50 border-b border-slate-100 flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-slate-500 font-medium">
+                            <span>Paragraphs: <strong class="text-slate-700">${t1Stats.paragraphs}</strong></span>
+                            <span>Sentences: <strong class="text-slate-700">${t1Stats.sentences}</strong></span>
+                            <span>Avg Sentence: <strong class="text-slate-700">${t1Stats.avgSentenceLen} words</strong></span>
+                            <span>Unique Vocab: <strong class="text-slate-700">${t1Stats.vocabDiversity}%</strong></span>
+                          </div>
+                          <div id="wr-essay-text-task1" class="wr-essay-body p-5 sm:p-6 whitespace-pre-wrap text-slate-800 text-[15px] leading-[1.85] font-serif select-text min-h-[160px]">${
+                            sub.task1Response ? wrEsc(sub.task1Response) : '<em class="text-slate-400">No response submitted for Task 1.</em>'
+                          }</div>
+                        </div>
+                      </div>
+
+                      <!-- TASK 2 BLOCK -->
+                      <div id="wr-pane-task2" class="hidden space-y-4">
+                        <div class="wr-question-card bg-white rounded-xl border border-slate-200 border-l-4 border-l-purple-600 shadow-2xs overflow-hidden">
+                          <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+                            <span class="text-xs font-extrabold uppercase tracking-wider text-purple-900 flex items-center gap-1.5">
+                              <i class="fas fa-question-circle text-purple-600"></i> Task 2 Prompt ${t2Sec?.title ? `(${wrEsc(t2Sec.title)})` : ""}
+                            </span>
+                            <span class="text-[11px] font-semibold text-slate-500">Target: ${t2Sec?.wordCountMin || 250}+ words (2/3 weight)</span>
+                          </div>
+                          <div class="p-4 sm:p-5 text-xs sm:text-sm text-slate-700 leading-relaxed prose prose-sm max-w-none wr-prompt-body [&_img]:max-h-80 [&_img]:mx-auto [&_img]:rounded-lg [&_img]:border [&_img]:border-slate-200 [&_img]:cursor-zoom-in">
+                            ${t2PromptHtml}
+                          </div>
+                        </div>
+
+                        <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+                          <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                              <span class="text-xs font-extrabold uppercase tracking-wider text-slate-800">Student's Task 2 Response</span>
+                              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${t2Count >= 250 ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}">
+                                ${t2Count} / 250+ words
+                              </span>
+                            </div>
+                            <button type="button" data-quote-target="task2" class="wr-quote-btn px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-[11px] font-semibold text-slate-700 transition-colors cursor-pointer" title="Highlight text in this response then click to quote it in feedback">
+                              <i class="fas fa-quote-left text-amber-500 mr-1"></i> Quote Selection
+                            </button>
+                          </div>
+                          <div class="px-4 py-2 bg-slate-50/50 border-b border-slate-100 flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-slate-500 font-medium">
+                            <span>Paragraphs: <strong class="text-slate-700">${t2Stats.paragraphs}</strong></span>
+                            <span>Sentences: <strong class="text-slate-700">${t2Stats.sentences}</strong></span>
+                            <span>Avg Sentence: <strong class="text-slate-700">${t2Stats.avgSentenceLen} words</strong></span>
+                            <span>Unique Vocab: <strong class="text-slate-700">${t2Stats.vocabDiversity}%</strong></span>
+                          </div>
+                          <div id="wr-essay-text-task2" class="wr-essay-body p-5 sm:p-6 whitespace-pre-wrap text-slate-800 text-[15px] leading-[1.85] font-serif select-text min-h-[180px]">${
+                            sub.task2Response ? wrEsc(sub.task2Response) : '<em class="text-slate-400">No response submitted for Task 2.</em>'
+                          }</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- RIGHT PANE: Examiner Scoring & Spacious Feedback Editor -->
+                  <div class="lg:w-[43%] flex flex-col min-h-0 bg-white">
+                    <!-- Compact Scoring Bar -->
+                    <div class="shrink-0 p-4 sm:px-6 border-b border-slate-200 bg-slate-50/70 space-y-3">
+                      <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="space-y-1">
+                          <div class="flex items-center gap-2">
+                            <label for="eval-band-score" class="text-xs font-extrabold uppercase tracking-wider text-slate-800">Overall Band Score <span class="text-red-500">*</span></label>
+                            <button type="button" id="wr-toggle-crit-btn" class="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-bold transition-colors cursor-pointer">
+                              <i class="fas fa-sliders-h mr-1"></i> Criteria Calculator
+                            </button>
+                          </div>
+                          <div class="flex flex-wrap gap-1" id="wr-quick-band-pills">
+                            ${[5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0]
+                              .map(b => `<button type="button" data-band-val="${b.toFixed(1)}" class="px-2 py-0.5 rounded text-[11px] font-bold border border-slate-200 bg-white hover:bg-slate-900 hover:text-white hover:border-slate-900 transition-colors cursor-pointer">${b.toFixed(1)}</button>`)
+                              .join("")}
+                          </div>
+                        </div>
+                        <input type="number" id="eval-band-score" step="0.5" min="0" max="9" class="w-24 h-12 px-2 border-2 border-indigo-500 rounded-xl text-center font-black text-2xl text-slate-900 bg-white focus:ring-2 focus:ring-indigo-500 outline-none shadow-2xs" value="${sub.bandScore ?? ""}" placeholder="7.0">
+                      </div>
+
+                      <!-- Collapsible 4-Criteria Calculator -->
+                      <div id="wr-criteria-drawer" class="hidden pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div class="bg-white rounded-lg border border-slate-200 p-2.5 space-y-1.5">
+                          <div class="flex items-center justify-between border-b border-slate-100 pb-1">
+                            <span class="text-[11px] font-bold text-indigo-700">Task 1 (1/3 weight)</span>
+                            <span id="wr-t1-calc-badge" class="text-[11px] font-extrabold text-indigo-700">${sub.task1Band ? `Band ${sub.task1Band}` : "--"}</span>
+                          </div>
+                          <div class="grid grid-cols-4 gap-1 text-[10px]">
+                            <label><span class="text-slate-500 font-bold">TA</span><select id="wr-c1-ta" class="wr-crit-sel w-full mt-0.5 px-1 py-1 border border-slate-300 rounded bg-white text-[11px] font-bold">${buildScoreOptions(c1.ta)}</select></label>
+                            <label><span class="text-slate-500 font-bold">CC</span><select id="wr-c1-cc" class="wr-crit-sel w-full mt-0.5 px-1 py-1 border border-slate-300 rounded bg-white text-[11px] font-bold">${buildScoreOptions(c1.cc)}</select></label>
+                            <label><span class="text-slate-500 font-bold">LR</span><select id="wr-c1-lr" class="wr-crit-sel w-full mt-0.5 px-1 py-1 border border-slate-300 rounded bg-white text-[11px] font-bold">${buildScoreOptions(c1.lr)}</select></label>
+                            <label><span class="text-slate-500 font-bold">GRA</span><select id="wr-c1-gra" class="wr-crit-sel w-full mt-0.5 px-1 py-1 border border-slate-300 rounded bg-white text-[11px] font-bold">${buildScoreOptions(c1.gra)}</select></label>
+                          </div>
+                        </div>
+
+                        <div class="bg-white rounded-lg border border-slate-200 p-2.5 space-y-1.5">
+                          <div class="flex items-center justify-between border-b border-slate-100 pb-1">
+                            <span class="text-[11px] font-bold text-purple-700">Task 2 (2/3 weight)</span>
+                            <span id="wr-t2-calc-badge" class="text-[11px] font-extrabold text-purple-700">${sub.task2Band ? `Band ${sub.task2Band}` : "--"}</span>
+                          </div>
+                          <div class="grid grid-cols-4 gap-1 text-[10px]">
+                            <label><span class="text-slate-500 font-bold">TR</span><select id="wr-c2-tr" class="wr-crit-sel w-full mt-0.5 px-1 py-1 border border-slate-300 rounded bg-white text-[11px] font-bold">${buildScoreOptions(c2.tr)}</select></label>
+                            <label><span class="text-slate-500 font-bold">CC</span><select id="wr-c2-cc" class="wr-crit-sel w-full mt-0.5 px-1 py-1 border border-slate-300 rounded bg-white text-[11px] font-bold">${buildScoreOptions(c2.cc)}</select></label>
+                            <label><span class="text-slate-500 font-bold">LR</span><select id="wr-c2-lr" class="wr-crit-sel w-full mt-0.5 px-1 py-1 border border-slate-300 rounded bg-white text-[11px] font-bold">${buildScoreOptions(c2.lr)}</select></label>
+                            <label><span class="text-slate-500 font-bold">GRA</span><select id="wr-c2-gra" class="wr-crit-sel w-full mt-0.5 px-1 py-1 border border-slate-300 rounded bg-white text-[11px] font-bold">${buildScoreOptions(c2.gra)}</select></label>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Spacious Feedback Workspace -->
+                    <div class="flex-1 min-h-0 flex flex-col p-4 sm:px-6 sm:py-4 gap-3 overflow-y-auto">
+                      <div class="flex flex-wrap items-center justify-between gap-2 shrink-0">
+                        <span class="text-xs font-extrabold uppercase tracking-wider text-slate-800">Examiner Feedback</span>
+                        <div class="flex gap-1" id="wr-fb-tabs">
+                          <button type="button" data-fb-tab="overall" class="wr-fb-tab px-3 py-1 rounded-lg text-[11px] font-bold bg-slate-900 text-white cursor-pointer">Overall Summary</button>
+                          <button type="button" data-fb-tab="task1" class="wr-fb-tab px-3 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">Task 1 Notes</button>
+                          <button type="button" data-fb-tab="task2" class="wr-fb-tab px-3 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">Task 2 Notes</button>
+                        </div>
+                      </div>
+
+                      <!-- 1-Click Examiner Snippets -->
+                      <div id="wr-snippet-chips" class="flex flex-wrap gap-1.5 shrink-0"></div>
+
+                      <!-- Full-Height Editor Panels -->
+                      <div id="wr-fb-panel-overall" class="flex-1 flex flex-col min-h-[180px]">
+                        <textarea id="eval-feedback" class="flex-1 w-full p-3.5 border border-slate-300 rounded-xl text-sm leading-relaxed focus:ring-2 focus:ring-indigo-500 outline-none resize-none" placeholder="Write overall summary or complete feedback here (Task 1 & Task 2 notes will automatically combine if filled)...">${wrEsc(sub.overallSummary || sub.feedback || "")}</textarea>
+                      </div>
+                      <div id="wr-fb-panel-task1" class="hidden flex-1 flex flex-col min-h-[180px]">
+                        <textarea id="eval-feedback-task1" class="flex-1 w-full p-3.5 border border-indigo-300 rounded-xl text-sm leading-relaxed focus:ring-2 focus:ring-indigo-500 outline-none resize-none" placeholder="Write specific Task 1 feedback (Overview, Data/Tone, Vocabulary, Grammar)...">${wrEsc(sub.task1Feedback || "")}</textarea>
+                      </div>
+                      <div id="wr-fb-panel-task2" class="hidden flex-1 flex flex-col min-h-[180px]">
+                        <textarea id="eval-feedback-task2" class="flex-1 w-full p-3.5 border border-purple-300 rounded-xl text-sm leading-relaxed focus:ring-2 focus:ring-purple-500 outline-none resize-none" placeholder="Write specific Task 2 feedback (Thesis, Idea Development, Cohesion, Vocabulary, Grammar)...">${wrEsc(sub.task2Feedback || "")}</textarea>
+                      </div>
+
+                      <div class="text-[11px] text-slate-400 flex items-center justify-between shrink-0">
+                        <span><i class="fas fa-info-circle mr-1"></i>Tip: Highlight essay text on the left and click "Quote Selection".</span>
+                        <button type="button" id="wr-modal-cancel-btn" class="text-slate-500 hover:text-slate-800 font-semibold underline cursor-pointer">Discard &amp; Close</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Image Zoom Overlay -->
+                <div id="wr-img-zoom-overlay" class="hidden fixed inset-0 z-[1150] bg-slate-900/85 backdrop-blur-sm flex items-center justify-center p-4 cursor-zoom-out">
+                  <img id="wr-img-zoom-target" src="" alt="Task Prompt Diagram" class="max-w-[92vw] max-h-[88vh] rounded-xl bg-white p-2 shadow-2xl object-contain" />
+                </div>
               </div>
               `;
               document.body.insertAdjacentHTML("beforeend", modalHtml);
+
+              // Clean Close + ESC shortcut
+              const closeWrModal = () => {
+                document.removeEventListener("keydown", onStudioEsc);
+                document.getElementById("grade-writing-modal")?.remove();
+              };
+              const onStudioEsc = (e) => {
+                if (e.key !== "Escape") return;
+                const zoomOverlay = document.getElementById("wr-img-zoom-overlay");
+                if (zoomOverlay && !zoomOverlay.classList.contains("hidden")) {
+                  zoomOverlay.classList.add("hidden");
+                } else {
+                  closeWrModal();
+                }
+              };
+              document.addEventListener("keydown", onStudioEsc);
+              document.getElementById("wr-modal-close-x")?.addEventListener("click", closeWrModal);
+              document.getElementById("wr-modal-cancel-btn")?.addEventListener("click", closeWrModal);
+
+              // Criteria Drawer Toggle (auto-open if criteria already saved)
+              const critDrawer = document.getElementById("wr-criteria-drawer");
+              const hasSavedCrit = [c1.ta, c1.cc, c1.lr, c1.gra, c2.tr, c2.cc, c2.lr, c2.gra].some(v => v !== null && v !== undefined);
+              if (hasSavedCrit && critDrawer) critDrawer.classList.remove("hidden");
+              document.getElementById("wr-toggle-crit-btn")?.addEventListener("click", () => {
+                critDrawer?.classList.toggle("hidden");
+              });
+
+              // Essay Font Size Controls
+              let essayFontPx = 15;
+              const applyEssayFont = () => {
+                document.querySelectorAll("#grade-writing-modal .wr-essay-body").forEach((el) => {
+                  el.style.fontSize = `${essayFontPx}px`;
+                });
+              };
+              document.getElementById("wr-font-dec")?.addEventListener("click", () => {
+                essayFontPx = Math.max(13, essayFontPx - 1);
+                applyEssayFont();
+              });
+              document.getElementById("wr-font-inc")?.addEventListener("click", () => {
+                essayFontPx = Math.min(20, essayFontPx + 1);
+                applyEssayFont();
+              });
+
+              // Image zoom for Task 1 charts/diagrams
+              document.querySelectorAll("#grade-writing-modal .wr-prompt-body img").forEach((img) => {
+                img.addEventListener("click", () => {
+                  const overlay = document.getElementById("wr-img-zoom-overlay");
+                  const target = document.getElementById("wr-img-zoom-target");
+                  if (overlay && target) {
+                    target.src = img.src;
+                    overlay.classList.remove("hidden");
+                  }
+                });
+              });
+              document.getElementById("wr-img-zoom-overlay")?.addEventListener("click", (e) => {
+                e.currentTarget.classList.add("hidden");
+              });
+
+              // Feedback Tabs & Snippet Chips
+              let activeFbTab = "overall";
+              const renderSnippetChips = () => {
+                const box = document.getElementById("wr-snippet-chips");
+                if (!box) return;
+                const list = SNIPPETS[activeFbTab] || SNIPPETS.overall;
+                box.innerHTML = list.map(txt => `
+                  <button type="button" data-snippet="${wrEsc(txt)}" class="wr-snippet-btn px-2.5 py-1 rounded-md bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 hover:border-indigo-200 text-[11px] font-semibold text-left transition-colors cursor-pointer">
+                    + ${wrEsc(txt)}
+                  </button>
+                `).join("");
+              };
+              renderSnippetChips();
+
+              const switchFbTab = (tab) => {
+                activeFbTab = tab;
+                document.querySelectorAll(".wr-fb-tab").forEach((b) => {
+                  const active = b.dataset.fbTab === tab;
+                  b.className = active
+                    ? "wr-fb-tab px-3 py-1 rounded-lg text-[11px] font-bold bg-slate-900 text-white cursor-pointer"
+                    : "wr-fb-tab px-3 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer";
+                });
+                document.getElementById("wr-fb-panel-overall")?.classList.toggle("hidden", tab !== "overall");
+                document.getElementById("wr-fb-panel-task1")?.classList.toggle("hidden", tab !== "task1");
+                document.getElementById("wr-fb-panel-task2")?.classList.toggle("hidden", tab !== "task2");
+                renderSnippetChips();
+              };
+
+              document.getElementById("wr-fb-tabs")?.addEventListener("click", (e) => {
+                const btn = e.target.closest(".wr-fb-tab");
+                if (btn) switchFbTab(btn.dataset.fbTab);
+              });
+
+              // Left Pane Task Tabs (Task 1 / Task 2 / Both) + sync feedback tab cleanly
+              document.getElementById("wr-view-tabs")?.addEventListener("click", (e) => {
+                const btn = e.target.closest(".wr-view-tab");
+                if (!btn) return;
+                const mode = btn.dataset.wrTab;
+                document.querySelectorAll(".wr-view-tab").forEach((b) => {
+                  const active = b.dataset.wrTab === mode;
+                  b.className = active
+                    ? "wr-view-tab px-3.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white transition-colors cursor-pointer"
+                    : "wr-view-tab px-3.5 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer";
+                });
+                const p1 = document.getElementById("wr-pane-task1");
+                const p2 = document.getElementById("wr-pane-task2");
+                if (mode === "task1") {
+                  p1?.classList.remove("hidden");
+                  p2?.classList.add("hidden");
+                  switchFbTab("task1");
+                } else if (mode === "task2") {
+                  p1?.classList.add("hidden");
+                  p2?.classList.remove("hidden");
+                  switchFbTab("task2");
+                } else {
+                  p1?.classList.remove("hidden");
+                  p2?.classList.remove("hidden");
+                  switchFbTab("overall");
+                }
+              });
+
+              // Collapse / Show Questions Toggle
+              let promptsVisible = true;
+              document.getElementById("wr-toggle-prompts-btn")?.addEventListener("click", (e) => {
+                promptsVisible = !promptsVisible;
+                document.querySelectorAll("#grade-writing-modal .wr-question-card").forEach((card) => {
+                  card.classList.toggle("hidden", !promptsVisible);
+                });
+                e.currentTarget.innerHTML = promptsVisible
+                  ? '<i class="fas fa-eye mr-1"></i> Hide Questions'
+                  : '<i class="fas fa-eye-slash mr-1"></i> Show Questions';
+              });
+
+              // Criteria Calculator Logic
+              const recalcBands = () => {
+                const g = (id) => parseFloat(document.getElementById(id)?.value || "");
+                const t1Vals = [g("wr-c1-ta"), g("wr-c1-cc"), g("wr-c1-lr"), g("wr-c1-gra")].filter(n => !Number.isNaN(n));
+                const t2Vals = [g("wr-c2-tr"), g("wr-c2-cc"), g("wr-c2-lr"), g("wr-c2-gra")].filter(n => !Number.isNaN(n));
+
+                const t1Band = t1Vals.length === 4 ? roundOfficialIeltsBand(t1Vals.reduce((a, b) => a + b, 0) / 4) : null;
+                const t2Band = t2Vals.length === 4 ? roundOfficialIeltsBand(t2Vals.reduce((a, b) => a + b, 0) / 4) : null;
+
+                const t1Badge = document.getElementById("wr-t1-calc-badge");
+                const t2Badge = document.getElementById("wr-t2-calc-badge");
+                if (t1Badge) t1Badge.textContent = t1Band !== null ? `Band ${t1Band.toFixed(1)}` : "--";
+                if (t2Badge) t2Badge.textContent = t2Band !== null ? `Band ${t2Band.toFixed(1)}` : "--";
+
+                const overallInput = document.getElementById("eval-band-score");
+                if (overallInput) {
+                  if (t1Band !== null && t2Band !== null) {
+                    overallInput.value = roundOfficialIeltsBand((t1Band + t2Band * 2) / 3).toFixed(1);
+                  } else if (t2Band !== null) {
+                    overallInput.value = t2Band.toFixed(1);
+                  } else if (t1Band !== null) {
+                    overallInput.value = t1Band.toFixed(1);
+                  }
+                }
+              };
+              document.querySelectorAll("#grade-writing-modal .wr-crit-sel").forEach((sel) => {
+                sel.addEventListener("change", recalcBands);
+              });
+
+              // Quick Overall Band Pills
+              document.getElementById("wr-quick-band-pills")?.addEventListener("click", (e) => {
+                const btn = e.target.closest("button[data-band-val]");
+                if (!btn) return;
+                const input = document.getElementById("eval-band-score");
+                if (input) input.value = btn.dataset.bandVal;
+              });
+
+              const getActiveFbTextarea = () => {
+                if (activeFbTab === "task1") return document.getElementById("eval-feedback-task1");
+                if (activeFbTab === "task2") return document.getElementById("eval-feedback-task2");
+                return document.getElementById("eval-feedback");
+              };
+
+              document.getElementById("wr-snippet-chips")?.addEventListener("click", (e) => {
+                const btn = e.target.closest(".wr-snippet-btn");
+                if (!btn) return;
+                const ta = getActiveFbTextarea();
+                if (!ta) return;
+                const line = "• " + btn.dataset.snippet;
+                ta.value = ta.value.trim() ? `${ta.value.trim()}\n${line}` : line;
+                ta.focus();
+              });
+
+              // Quote highlighted text from student essay directly into feedback
+              document.querySelectorAll("#grade-writing-modal .wr-quote-btn").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                  const targetKey = btn.dataset.quoteTarget;
+                  const essayEl = document.getElementById(`wr-essay-text-${targetKey}`);
+                  const selText = window.getSelection ? window.getSelection().toString().trim() : "";
+                  if (!selText || (essayEl && window.getSelection().anchorNode && !essayEl.contains(window.getSelection().anchorNode))) {
+                    showMessage("First highlight a phrase or sentence inside the student's essay, then click 'Quote Selection'.");
+                    return;
+                  }
+                  switchFbTab(targetKey);
+                  const ta = getActiveFbTextarea();
+                  if (ta) {
+                    const snippet = `"${selText}" → `;
+                    ta.value = ta.value.trim() ? `${ta.value.trim()}\n${snippet}` : snippet;
+                    ta.focus();
+                  }
+                });
+              });
+
+              // Copy Prompts & Student Essays to Clipboard
+              document.getElementById("wr-copy-all-btn")?.addEventListener("click", () => {
+                const stripTmp = (h) => {
+                  const d = document.createElement("div");
+                  d.innerHTML = h || "";
+                  return (d.textContent || "").replace(/\s+/g, " ").trim();
+                };
+                const fullText = [
+                  `=== ${sub.testTitle || "IELTS Writing Test"} ===`,
+                  `Student: ${sub.userName || ""} (${sub.userEmail || ""})`,
+                  `\n--- TASK 1 PROMPT ---\n${stripTmp(t1PromptHtml)}`,
+                  `\n--- TASK 1 RESPONSE (${t1Count} words) ---\n${sub.task1Response || ""}`,
+                  `\n--- TASK 2 PROMPT ---\n${stripTmp(t2PromptHtml)}`,
+                  `\n--- TASK 2 RESPONSE (${t2Count} words) ---\n${sub.task2Response || ""}`
+                ].join("\n");
+                window.copyToClipboard(fullText, "Both prompts & essays copied to clipboard!");
+              });
+
           } catch (error) {
               console.error("Error fetching submission:", error);
               showMessage("Failed to load submission data.");
@@ -7615,28 +8156,72 @@ const WRITING_SUBMISSIONS_HTML = `
       };
 
       window.submitWritingGrade = async (submissionId) => {
-          const bandScore = document.getElementById("eval-band-score").value;
-          const feedback = document.getElementById("eval-feedback").value;
-          
-          if (!bandScore) return showMessage("Please enter a Band Score.");
+          const bandScore = document.getElementById("eval-band-score")?.value;
+          const overallText = (document.getElementById("eval-feedback")?.value || "").trim();
+          const t1Text = (document.getElementById("eval-feedback-task1")?.value || "").trim();
+          const t2Text = (document.getElementById("eval-feedback-task2")?.value || "").trim();
+
+          if (!bandScore) return showMessage("Please enter an Overall Band Score.");
+
+          const g = (id) => {
+            const v = parseFloat(document.getElementById(id)?.value || "");
+            return Number.isNaN(v) ? null : v;
+          };
+          const c1 = { ta: g("wr-c1-ta"), cc: g("wr-c1-cc"), lr: g("wr-c1-lr"), gra: g("wr-c1-gra") };
+          const c2 = { tr: g("wr-c2-tr"), cc: g("wr-c2-cc"), lr: g("wr-c2-lr"), gra: g("wr-c2-gra") };
+          const c1Vals = Object.values(c1).filter(v => v !== null);
+          const c2Vals = Object.values(c2).filter(v => v !== null);
+          const task1Band = c1Vals.length === 4 ? roundOfficialIeltsBand(c1Vals.reduce((a, b) => a + b, 0) / 4) : null;
+          const task2Band = c2Vals.length === 4 ? roundOfficialIeltsBand(c2Vals.reduce((a, b) => a + b, 0) / 4) : null;
+
+          // Build backward-compatible combined feedback string for student dashboard
+          const parts = [];
+          if (overallText) parts.push(overallText);
+          if (t1Text) {
+            const hdr = task1Band !== null ? `--- Task 1 Feedback (Band ${task1Band.toFixed(1)}) ---` : "--- Task 1 Feedback ---";
+            parts.push(`${hdr}\n${t1Text}`);
+          }
+          if (t2Text) {
+            const hdr = task2Band !== null ? `--- Task 2 Feedback (Band ${task2Band.toFixed(1)}) ---` : "--- Task 2 Feedback ---";
+            parts.push(`${hdr}\n${t2Text}`);
+          }
+          const combinedFeedback = parts.join("\n\n").trim();
+
+          const pubBtn = document.getElementById("wr-modal-publish-btn");
+          if (pubBtn) {
+            pubBtn.disabled = true;
+            pubBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Publishing...';
+          }
 
           try {
-              // Update public submission
               await updateDoc(doc(db, "artifacts", appId, "public", "data", "writingSubmissions", submissionId), {
                   bandScore: parseFloat(bandScore),
-                  feedback: feedback,
+                  feedback: combinedFeedback,
+                  overallSummary: overallText,
+                  task1Feedback: t1Text,
+                  task2Feedback: t2Text,
+                  task1Band,
+                  task2Band,
+                  criteriaScores: { task1: c1, task2: c2 },
+                  evaluatedBy: auth.currentUser?.email || "admin",
                   status: "reviewed",
                   reviewedAt: serverTimestamp()
               });
 
-              // NOTE: If you also want to update the student's private copy, you would need the userId to construct the path:
-              // \`artifacts/\${appId}/users/\${userId}/writingSubmissions/\${submissionId}\`
-              // To keep it simple, the student dashboard can just query the public folder or we assume the IDs match.
-              
-              document.getElementById('grade-writing-modal').remove();
+              try {
+                if (typeof window.logAdminAction === "function") {
+                  await window.logAdminAction("UPDATE", "WRITING_GRADE", submissionId, `Published Band ${bandScore} for writing submission`);
+                }
+              } catch (e) {}
+
+              document.getElementById("grade-writing-modal")?.remove();
               showMessage("Score and feedback published successfully!");
           } catch (error) {
               console.error("Error saving grade:", error);
+              if (pubBtn) {
+                pubBtn.disabled = false;
+                pubBtn.innerHTML = '<i class="fas fa-check-circle"></i> Save &amp; Publish Score';
+              }
               showMessage(`Failed to save grade: ${error.message}`);
           }
       };
@@ -7727,13 +8312,15 @@ const WRITING_SUBMISSIONS_HTML = `
                               <span class="inline-block bg-slate-100 md:bg-transparent px-2.5 py-1 md:p-0 rounded-lg text-xs md:text-sm font-bold text-slate-700">${sub.testTitle}</span>
                           </td>
                           <td class="hidden md:table-cell px-6 py-4 whitespace-nowrap">${statusBadge}</td>
-                          <td class="p-0 md:px-6 md:py-4 whitespace-nowrap text-right text-sm font-medium border-none pt-3 md:pt-0 border-t border-gray-100 md:border-none flex items-center justify-end gap-2 md:table-cell">
-                              <button onclick="openGradeWritingModal('${sub.id}')" class="flex-1 md:flex-initial text-indigo-600 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 px-3.5 py-2 md:py-1.5 rounded-xl md:rounded-lg transition-colors font-bold text-xs flex items-center justify-center gap-1.5">
-                                  <i class="fas fa-edit"></i> Grade / Evaluate
-                              </button>
-                              <button onclick="deleteWritingSubmission('${sub.id}')" class="text-red-600 hover:text-red-900 bg-red-50 hover:bg-red-100 px-3 py-2 md:py-1.5 rounded-xl md:rounded-lg transition-colors font-bold text-xs">
-                                  <i class="fas fa-trash-alt"></i>
-                              </button>
+                         <td class="p-0 md:px-6 md:py-4 whitespace-nowrap text-right text-sm font-medium border-none pt-3 md:pt-0 border-t border-gray-100 md:border-none md:table-cell align-middle">
+                              <div class="flex md:inline-flex items-center justify-end gap-2 w-full md:w-auto">
+                                  <button onclick="openGradeWritingModal('${sub.id}')" class="flex-1 md:flex-initial inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl md:rounded-lg text-indigo-600 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 transition-colors font-bold text-xs leading-none cursor-pointer">
+                                      <i class="fas fa-edit"></i> <span>Grade / Evaluate</span>
+                                  </button>
+                                  <button onclick="deleteWritingSubmission('${sub.id}')" class="inline-flex items-center justify-center w-9 h-9 rounded-xl md:rounded-lg text-red-600 hover:text-red-900 bg-red-50 hover:bg-red-100 transition-colors font-bold text-xs leading-none shrink-0 cursor-pointer" title="Delete Submission">
+                                      <i class="fas fa-trash-alt"></i>
+                                  </button>
+                              </div>
                           </td>
                       `;
                       container.appendChild(tr);
