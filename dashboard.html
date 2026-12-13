@@ -16,11 +16,46 @@
       href="assets/Ielts-mahir-fav.png"
       type="image/x-icon"
     />
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
+    <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+    <link
+      rel="preconnect"
+      href="https://firestore.googleapis.com"
+      crossorigin
+    />
+    <link
+      rel="preconnect"
+      href="https://identitytoolkit.googleapis.com"
+      crossorigin
+    />
+    <link
+      rel="preconnect"
+      href="https://securetoken.googleapis.com"
+      crossorigin
+    />
+    <link rel="modulepreload" href="./auth.js" />
+    <link rel="modulepreload" href="./quiz-test-data.js" />
+    <link rel="modulepreload" href="./mock-test-data.js" />
+    <link
+      rel="modulepreload"
+      href="https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js"
+      crossorigin
+    />
+    <link
+      rel="modulepreload"
+      href="https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js"
+      crossorigin
+    />
     <link
       rel="stylesheet"
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css"
     />
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script
+      id="chartjs-script"
+      src="https://cdn.jsdelivr.net/npm/chart.js"
+      async
+    ></script>
     <style id="common-styles">
       :root {
         --bg-canvas: #f7f8fc;
@@ -605,6 +640,214 @@
       const sidebarEl = document.getElementById("left-sidebar");
       const sidebarOverlay = document.getElementById("sidebar-overlay");
 
+      const DASH_CACHE_PREFIX = "ieltsMahirDashCache_v1_";
+      const STATS_CACHE_TTL_MS = 5 * 60 * 1000;
+      const LEADERBOARD_TTL_MS = 15 * 1000;
+      const leaderboardStatsCache = new Map();
+      let inFlightLeaderboardPromise = null;
+      let lastLeaderboardFetchMs = 0;
+      let leaderboardFullyEnriched = false;
+      let lastRenderedSignature = "";
+      let latestPrimaryStats = {};
+      let latestQuizStats = {};
+      let latestPrimaryQuizMap = new Map();
+      let latestLegacyQuizMap = new Map();
+
+      function syncDefaultDashboardTab() {
+        if (dashboardState.userSelectedDashboardTab) return;
+        if (
+          dashboardState.mockTestResults.length === 0 &&
+          dashboardState.writingResults.length === 0 &&
+          dashboardState.speakingResults.length === 0 &&
+          dashboardState.quizResults.length > 0
+        ) {
+          dashboardState.activeDashboardTab = "quiz";
+        } else {
+          dashboardState.activeDashboardTab = "mock";
+        }
+      }
+
+      function computeRenderDataSignature() {
+        const normTs = (ts) => dashSafeMillis(ts);
+        return JSON.stringify({
+          uid: dashboardState.userId,
+          profile: dashboardState.userProfile
+            ? {
+                name: dashboardState.userProfile.name || "",
+                bandGoal: dashboardState.userProfile.bandGoal || "",
+                dailyGoal: dashboardState.userProfile.dailyGoal || 2,
+              }
+            : null,
+          stats: {
+            pts: dashboardState.userGameStats.totalPoints || 0,
+            lvl: dashboardState.userGameStats.level || 1,
+            badges: dashboardState.userGameStats.badges || [],
+            pkg: dashboardState.userGameStats.premiumPackage || "",
+            isPrem: !!dashboardState.userGameStats.isPremium,
+            isSusp: !!dashboardState.userGameStats.isSuspended,
+            exp: normTs(dashboardState.userGameStats.expiresAt),
+            grants: dashboardState.userGameStats.customCourseGrants || null,
+          },
+          prem: dashboardState.premiumDetails
+            ? {
+                pkg: dashboardState.premiumDetails.package || "",
+                isSusp: !!dashboardState.premiumDetails.isSuspended,
+                exp: normTs(dashboardState.premiumDetails.expiresAt),
+              }
+            : null,
+          emailGrants: dashboardState.emailCourseGrants || {},
+          emailGrantDocFetched: dashboardState.emailGrantDocFetched,
+          emailGrantSuspended: dashboardState.emailGrantSuspended,
+          quiz: (dashboardState.quizResults || []).map((q) => [
+            q.id,
+            q.score,
+            q.percentage,
+            normTs(q.timestamp || q.submittedAt || q.createdAt),
+          ]),
+          mock: (dashboardState.mockTestResults || []).map((m) => [
+            m.id,
+            m.bandScore,
+            m.correctAnswers,
+            normTs(m.timestamp || m.submittedAt || m.createdAt),
+          ]),
+          writing: (dashboardState.writingResults || []).map((w) => [
+            w.id,
+            w.status,
+            w.bandScore,
+            normTs(w.submittedAt || w.timestamp || w.createdAt),
+          ]),
+          speaking: (dashboardState.speakingResults || []).map((s) => [
+            s.id,
+            s.status,
+            s.bandScore,
+            normTs(s.submittedAt || s.timestamp || s.createdAt),
+          ]),
+        });
+      }
+
+      function saveDashboardCache(uid) {
+        if (!uid) return;
+        try {
+          const compactQuizzes = (dashboardState.quizResults || []).map(
+            (q) => ({
+              id: q.id,
+              score: q.score ?? null,
+              points: q.points ?? null,
+              percentage: q.percentage ?? null,
+              timeTakenSeconds: q.timeTakenSeconds ?? 0,
+              categoryId: q.categoryId ?? "",
+              testId: q.testId ?? "",
+              testTitle: q.testTitle ?? "",
+              timestamp: dashSafeMillis(
+                q.timestamp || q.submittedAt || q.createdAt,
+              ),
+            }),
+          );
+          const payload = {
+            savedAt: Date.now(),
+            dayKey: toLocalDateKey(new Date()),
+            userProfile: dashboardState.userProfile,
+            userGameStats: dashboardState.userGameStats,
+            premiumDetails: dashboardState.premiumDetails,
+            emailCourseGrants: dashboardState.emailCourseGrants,
+            emailGrantDocFetched: dashboardState.emailGrantDocFetched,
+            emailGrantSuspended: dashboardState.emailGrantSuspended,
+            quizResults: compactQuizzes,
+            mockTestResults: dashboardState.mockTestResults,
+            writingResults: dashboardState.writingResults,
+            speakingResults: dashboardState.speakingResults,
+            userGlobalRank: dashboardState.userGlobalRank,
+            dailyLeaderboardRank: dashboardState.dailyLeaderboardRank,
+            dailyLeaderboardData: (
+              dashboardState.dailyLeaderboardData || []
+            ).slice(0, 30),
+          };
+          localStorage.setItem(
+            DASH_CACHE_PREFIX + uid,
+            JSON.stringify(payload),
+          );
+        } catch (e) {}
+      }
+
+      function hydrateDashboardFromCache(uid) {
+        if (!uid) return false;
+        try {
+          const raw = localStorage.getItem(DASH_CACHE_PREFIX + uid);
+          if (!raw) return false;
+          const cached = JSON.parse(raw);
+          if (!cached || typeof cached !== "object") return false;
+          dashboardState.userProfile = cached.userProfile || null;
+          dashboardState.userGameStats = cached.userGameStats || {
+            totalPoints: 0,
+            level: 1,
+            completedTests: [],
+            badges: [],
+          };
+          dashboardState.premiumDetails = cached.premiumDetails || null;
+          dashboardState.emailCourseGrants = cached.emailCourseGrants || {};
+          dashboardState.emailGrantDocFetched = Boolean(
+            cached.emailGrantDocFetched,
+          );
+          dashboardState.emailGrantSuspended = Boolean(
+            cached.emailGrantSuspended,
+          );
+          dashboardState.quizResults = Array.isArray(cached.quizResults)
+            ? cached.quizResults
+            : [];
+          dashboardState.mockTestResults = Array.isArray(cached.mockTestResults)
+            ? cached.mockTestResults
+            : [];
+          dashboardState.readingResults = dashboardState.mockTestResults.filter(
+            (r) => r.moduleId === "reading",
+          );
+          dashboardState.listeningResults = dashboardState.mockTestResults.filter(
+            (r) => r.moduleId === "listening",
+          );
+          dashboardState.writingResults = Array.isArray(cached.writingResults)
+            ? cached.writingResults
+            : [];
+          dashboardState.speakingResults = Array.isArray(cached.speakingResults)
+            ? cached.speakingResults
+            : [];
+          dashboardState.userGlobalRank = cached.userGlobalRank ?? null;
+          if (cached.dayKey === toLocalDateKey(new Date())) {
+            dashboardState.dailyLeaderboardRank =
+              cached.dailyLeaderboardRank ?? null;
+            dashboardState.dailyLeaderboardData = Array.isArray(
+              cached.dailyLeaderboardData,
+            )
+              ? cached.dailyLeaderboardData
+              : [];
+          }
+          processDashboardData();
+          processMockTestData();
+          syncDefaultDashboardTab();
+          return true;
+        } catch (e) {
+          return false;
+        }
+      }
+
+      function updateStandingsDomInPlace() {
+        const gEl = document.getElementById("dash-global-rank-val");
+        if (gEl) {
+          gEl.textContent = dashboardState.userGlobalRank
+            ? `#${dashboardState.userGlobalRank}`
+            : "Unranked";
+        }
+        const dEl = document.getElementById("dash-daily-rank-val");
+        if (dEl) {
+          dEl.textContent = dashboardState.dailyLeaderboardRank
+            ? `#${dashboardState.dailyLeaderboardRank}`
+            : "No Rank";
+        }
+        const daily = getDailyProgressSummary();
+        const pEl = document.getElementById("dash-daily-pts-val");
+        if (pEl) pEl.textContent = `${daily.todayPoints} pts today`;
+        const xpEl = document.getElementById("dash-today-xp-val");
+        if (xpEl) xpEl.textContent = String(daily.todayPoints);
+      }
+
       function scheduleRender() {
         if (dashboardState.isLoading) return;
         if (renderFrameId) cancelAnimationFrame(renderFrameId);
@@ -1151,6 +1394,8 @@
             snaps[1]?.status === "fulfilled" && snaps[1].value.exists()
               ? snaps[1].value.data()
               : {};
+          latestPrimaryStats = primaryData;
+          latestQuizStats = quizData;
           dashboardState.userGameStats = mergeUserGameStats(
             primaryData,
             quizData,
@@ -1205,6 +1450,34 @@
         }
       }
 
+      function applyQuizResultsFromMaps() {
+        const byId = new Map();
+        latestPrimaryQuizMap.forEach((val, id) => byId.set(id, val));
+        latestLegacyQuizMap.forEach((val, id) => {
+          if (!byId.has(id)) byId.set(id, val);
+        });
+        const results = Array.from(byId.values());
+        results.sort(
+          (a, b) =>
+            dashSafeMillis(b.timestamp || b.submittedAt || b.createdAt) -
+            dashSafeMillis(a.timestamp || a.submittedAt || a.createdAt),
+        );
+        dashboardState.quizResults = results;
+
+        const maxDashPage = Math.max(
+          1,
+          Math.ceil(results.length / dashboardState.dashboardItemsPerPage),
+        );
+        const maxFullPage = Math.max(
+          1,
+          Math.ceil(results.length / dashboardState.historyItemsPerPage),
+        );
+        if (dashboardState.dashboardQuizHistoryPage > maxDashPage)
+          dashboardState.dashboardQuizHistoryPage = maxDashPage;
+        if (dashboardState.fullQuizHistoryPage > maxFullPage)
+          dashboardState.fullQuizHistoryPage = maxFullPage;
+      }
+
       async function fetchQuizResults(userId) {
         if (!authAppState.db || !userId) {
           dashboardState.quizResults = [];
@@ -1234,34 +1507,21 @@
             );
           }
           const settled = await Promise.allSettled(queries);
-          const byId = new Map();
-          settled.forEach((res) => {
-            if (res.status === "fulfilled") {
-              res.value.docs.forEach((d) => {
-                if (!byId.has(d.id)) byId.set(d.id, { id: d.id, ...d.data() });
-              });
-            }
-          });
-          const results = Array.from(byId.values());
-          results.sort(
-            (a, b) =>
-              dashSafeMillis(b.timestamp || b.submittedAt || b.createdAt) -
-              dashSafeMillis(a.timestamp || a.submittedAt || a.createdAt),
-          );
-          dashboardState.quizResults = results;
-
-          const maxDashPage = Math.max(
-            1,
-            Math.ceil(results.length / dashboardState.dashboardItemsPerPage),
-          );
-          const maxFullPage = Math.max(
-            1,
-            Math.ceil(results.length / dashboardState.historyItemsPerPage),
-          );
-          if (dashboardState.dashboardQuizHistoryPage > maxDashPage)
-            dashboardState.dashboardQuizHistoryPage = maxDashPage;
-          if (dashboardState.fullQuizHistoryPage > maxFullPage)
-            dashboardState.fullQuizHistoryPage = maxFullPage;
+          if (settled[0]?.status === "fulfilled") {
+            const pMap = new Map();
+            settled[0].value.docs.forEach((d) =>
+              pMap.set(d.id, { id: d.id, ...d.data() }),
+            );
+            latestPrimaryQuizMap = pMap;
+          }
+          if (settled[1]?.status === "fulfilled") {
+            const lMap = new Map();
+            settled[1].value.docs.forEach((d) =>
+              lMap.set(d.id, { id: d.id, ...d.data() }),
+            );
+            latestLegacyQuizMap = lMap;
+          }
+          applyQuizResultsFromMaps();
         } catch (e) {
           console.error("Error fetching quiz results:", e);
         }
@@ -1353,258 +1613,358 @@
         }
       }
 
-      async function fetchLeaderboardsData(userId) {
+      async function fetchLeaderboardsData(userId, force = false) {
         if (!authAppState.db) return;
-        try {
-          const queries = [
-            getDocs(
-              collection(
-                authAppState.db,
-                `artifacts/${APP_ID}/public/data/quizGlobalResults`,
-              ),
-            ),
-          ];
-          if (QUIZ_APP_ID !== APP_ID) {
-            queries.push(
+        const isGlobalView = dashboardState.currentView === "globalLeaderboard";
+        if (inFlightLeaderboardPromise && !force) {
+          return inFlightLeaderboardPromise.then(() => {
+            if (
+              dashboardState.currentView === "globalLeaderboard" &&
+              !leaderboardFullyEnriched
+            ) {
+              return fetchLeaderboardsData(userId, false);
+            }
+          });
+        }
+        if (
+          !force &&
+          lastLeaderboardFetchMs > 0 &&
+          Date.now() - lastLeaderboardFetchMs < LEADERBOARD_TTL_MS &&
+          dashboardState.globalLeaderboard.length > 0 &&
+          (!isGlobalView || leaderboardFullyEnriched)
+        ) {
+          return;
+        }
+
+        const run = async () => {
+          try {
+            const queries = [
               getDocs(
                 collection(
                   authAppState.db,
-                  `artifacts/${QUIZ_APP_ID}/public/data/quizGlobalResults`,
+                  `artifacts/${APP_ID}/public/data/quizGlobalResults`,
                 ),
               ),
-            );
-          }
-          const settled = await Promise.allSettled(queries);
-          const uniqueDocs = new Map();
-          settled.forEach((res) => {
-            if (res.status === "fulfilled") {
-              res.value.forEach((d) => {
-                if (!uniqueDocs.has(d.id)) uniqueDocs.set(d.id, d.data());
-              });
+            ];
+            if (QUIZ_APP_ID !== APP_ID) {
+              queries.push(
+                getDocs(
+                  collection(
+                    authAppState.db,
+                    `artifacts/${QUIZ_APP_ID}/public/data/quizGlobalResults`,
+                  ),
+                ),
+              );
             }
-          });
+            const settled = await Promise.allSettled(queries);
+            const uniqueDocs = new Map();
+            settled.forEach((res) => {
+              if (res.status === "fulfilled") {
+                res.value.forEach((d) => {
+                  if (!uniqueDocs.has(d.id)) uniqueDocs.set(d.id, d.data());
+                });
+              }
+            });
 
-          const startOfTodayMs = getStartOfTodayLocalMs();
-          const endOfTodayMs = startOfTodayMs + 86400000;
-          const globalMap = new Map();
-          const dailyMap = new Map();
+            const startOfTodayMs = getStartOfTodayLocalMs();
+            const endOfTodayMs = startOfTodayMs + 86400000;
+            const globalMap = new Map();
+            const dailyMap = new Map();
 
-          const pickBestName = (prev, next) => {
-            if (!next || next === "Anonymous" || next === "Learner")
-              return prev && prev !== "Anonymous" ? prev : "Learner";
-            return next;
-          };
+            const pickBestName = (prev, next) => {
+              if (!next || next === "Anonymous" || next === "Learner")
+                return prev && prev !== "Anonymous" ? prev : "Learner";
+              return next;
+            };
 
-          uniqueDocs.forEach((r) => {
-            if (!r || !r.userId) return;
-            const score = parseFloat(r.score ?? r.points ?? r.totalPoints) || 0;
-            const rawName =
-              r.userName && r.userName !== "Anonymous"
-                ? r.userName
-                : r.userEmail && r.userEmail !== "Anonymous"
-                ? r.userEmail.split("@")[0]
-                : "Learner";
+            uniqueDocs.forEach((r) => {
+              if (!r || !r.userId) return;
+              const score =
+                parseFloat(r.score ?? r.points ?? r.totalPoints) || 0;
+              const rawName =
+                r.userName && r.userName !== "Anonymous"
+                  ? r.userName
+                  : r.userEmail && r.userEmail !== "Anonymous"
+                  ? r.userEmail.split("@")[0]
+                  : "Learner";
 
-            if (globalMap.has(r.userId)) {
-              const gEnt = globalMap.get(r.userId);
-              gEnt.totalGlobalScore += score;
-              gEnt.totalPoints += score;
-              gEnt.userName = pickBestName(gEnt.userName, rawName);
-            } else {
-              globalMap.set(r.userId, {
-                userId: r.userId,
-                userName: rawName,
-                totalGlobalScore: score,
-                level: computeLevelFromPoints(score),
-                totalPoints: score,
-              });
-            }
-
-            const ms = dashSafeMillis(
-              r.timestamp || r.submittedAt || r.createdAt,
-            );
-            if (ms >= startOfTodayMs && ms < endOfTodayMs) {
-              if (dailyMap.has(r.userId)) {
-                const dEnt = dailyMap.get(r.userId);
-                dEnt.totalDailyScore += score;
-                dEnt.quizCount += 1;
-                dEnt.userName = pickBestName(dEnt.userName, rawName);
+              if (globalMap.has(r.userId)) {
+                const gEnt = globalMap.get(r.userId);
+                gEnt.totalGlobalScore += score;
+                gEnt.totalPoints += score;
+                gEnt.userName = pickBestName(gEnt.userName, rawName);
               } else {
-                dailyMap.set(r.userId, {
+                globalMap.set(r.userId, {
                   userId: r.userId,
                   userName: rawName,
-                  totalDailyScore: score,
-                  quizCount: 1,
+                  totalGlobalScore: score,
+                  level: computeLevelFromPoints(score),
+                  totalPoints: score,
                 });
               }
-            }
-          });
 
-          if (userId) {
-            const myName =
-              dashboardState.userProfile?.name ||
-              authAppState.auth?.currentUser?.displayName ||
-              authAppState.auth?.currentUser?.email?.split("@")[0] ||
-              "You";
-
-            const localQuizzes = dashboardState.quizResults || [];
-            if (
-              localQuizzes.length > 0 ||
-              (dashboardState.userGameStats.totalPoints || 0) > 0
-            ) {
-              const localTotalSum = localQuizzes.reduce(
-                (acc, q) => acc + (parseFloat(q.score ?? q.points) || 0),
-                0,
+              const ms = dashSafeMillis(
+                r.timestamp || r.submittedAt || r.createdAt,
               );
-              const myStatsPts =
-                Number(dashboardState.userGameStats.totalPoints) || 0;
-              const bestPts = Math.max(localTotalSum, myStatsPts);
-              const existingGlobal = globalMap.get(userId);
-              if (!existingGlobal) {
-                globalMap.set(userId, {
-                  userId,
-                  userName: myName,
-                  totalGlobalScore: localTotalSum,
-                  level: Math.max(
-                    Number(dashboardState.userGameStats.level) || 1,
-                    computeLevelFromPoints(bestPts),
-                  ),
-                  totalPoints: bestPts,
-                });
-              } else {
-                existingGlobal.userName = pickBestName(
-                  existingGlobal.userName,
-                  myName,
-                );
-                existingGlobal.totalPoints = Math.max(
-                  existingGlobal.totalPoints,
-                  bestPts,
-                );
-                existingGlobal.level = Math.max(
-                  existingGlobal.level,
-                  Number(dashboardState.userGameStats.level) || 1,
-                  computeLevelFromPoints(existingGlobal.totalPoints),
-                );
+              if (ms >= startOfTodayMs && ms < endOfTodayMs) {
+                if (dailyMap.has(r.userId)) {
+                  const dEnt = dailyMap.get(r.userId);
+                  dEnt.totalDailyScore += score;
+                  dEnt.quizCount += 1;
+                  dEnt.userName = pickBestName(dEnt.userName, rawName);
+                } else {
+                  dailyMap.set(r.userId, {
+                    userId: r.userId,
+                    userName: rawName,
+                    totalDailyScore: score,
+                    quizCount: 1,
+                  });
+                }
               }
-            }
-
-            const todayUserQuizzes = localQuizzes.filter((q) => {
-              const qMs = dashSafeMillis(
-                q.timestamp || q.submittedAt || q.createdAt,
-              );
-              return qMs >= startOfTodayMs && qMs < endOfTodayMs;
             });
-            if (todayUserQuizzes.length > 0) {
-              const localDailySum = todayUserQuizzes.reduce(
-                (acc, q) => acc + (parseFloat(q.score ?? q.points) || 0),
-                0,
-              );
-              const existingDaily = dailyMap.get(userId);
-              if (!existingDaily) {
-                dailyMap.set(userId, {
-                  userId,
-                  userName: myName,
-                  totalDailyScore: localDailySum,
-                  quizCount: todayUserQuizzes.length,
-                });
-              } else {
-                existingDaily.userName = pickBestName(
-                  existingDaily.userName,
-                  myName,
+
+            if (userId) {
+              const myName =
+                dashboardState.userProfile?.name ||
+                authAppState.auth?.currentUser?.displayName ||
+                authAppState.auth?.currentUser?.email?.split("@")[0] ||
+                "You";
+
+              const localQuizzes = dashboardState.quizResults || [];
+              if (
+                localQuizzes.length > 0 ||
+                (dashboardState.userGameStats.totalPoints || 0) > 0
+              ) {
+                const localTotalSum = localQuizzes.reduce(
+                  (acc, q) => acc + (parseFloat(q.score ?? q.points) || 0),
+                  0,
                 );
-                if (existingDaily.totalDailyScore < localDailySum) {
-                  existingDaily.totalDailyScore = localDailySum;
-                  existingDaily.quizCount = Math.max(
-                    existingDaily.quizCount,
-                    todayUserQuizzes.length,
+                const myStatsPts =
+                  Number(dashboardState.userGameStats.totalPoints) || 0;
+                const bestPts = Math.max(localTotalSum, myStatsPts);
+                const existingGlobal = globalMap.get(userId);
+                if (!existingGlobal) {
+                  globalMap.set(userId, {
+                    userId,
+                    userName: myName,
+                    totalGlobalScore: localTotalSum,
+                    level: Math.max(
+                      Number(dashboardState.userGameStats.level) || 1,
+                      computeLevelFromPoints(bestPts),
+                    ),
+                    totalPoints: bestPts,
+                  });
+                } else {
+                  existingGlobal.userName = pickBestName(
+                    existingGlobal.userName,
+                    myName,
+                  );
+                  existingGlobal.totalPoints = Math.max(
+                    existingGlobal.totalPoints,
+                    bestPts,
+                  );
+                  existingGlobal.level = Math.max(
+                    existingGlobal.level,
+                    Number(dashboardState.userGameStats.level) || 1,
+                    computeLevelFromPoints(existingGlobal.totalPoints),
                   );
                 }
               }
-            }
-          }
 
-          const userIds = Array.from(globalMap.keys());
-          await Promise.allSettled(
-            userIds.map(async (uid) => {
-              const statReads = [
-                getDoc(
-                  doc(
-                    authAppState.db,
-                    `artifacts/${APP_ID}/users/${uid}/gameStats/summary`,
-                  ),
-                ),
-              ];
-              if (QUIZ_APP_ID !== APP_ID) {
-                statReads.push(
-                  getDoc(
-                    doc(
-                      authAppState.db,
-                      `artifacts/${QUIZ_APP_ID}/users/${uid}/gameStats/summary`,
-                    ),
-                  ),
+              const todayUserQuizzes = localQuizzes.filter((q) => {
+                const qMs = dashSafeMillis(
+                  q.timestamp || q.submittedAt || q.createdAt,
                 );
+                return qMs >= startOfTodayMs && qMs < endOfTodayMs;
+              });
+              if (todayUserQuizzes.length > 0) {
+                const localDailySum = todayUserQuizzes.reduce(
+                  (acc, q) => acc + (parseFloat(q.score ?? q.points) || 0),
+                  0,
+                );
+                const existingDaily = dailyMap.get(userId);
+                if (!existingDaily) {
+                  dailyMap.set(userId, {
+                    userId,
+                    userName: myName,
+                    totalDailyScore: localDailySum,
+                    quizCount: todayUserQuizzes.length,
+                  });
+                } else {
+                  existingDaily.userName = pickBestName(
+                    existingDaily.userName,
+                    myName,
+                  );
+                  if (existingDaily.totalDailyScore < localDailySum) {
+                    existingDaily.totalDailyScore = localDailySum;
+                    existingDaily.quizCount = Math.max(
+                      existingDaily.quizCount,
+                      todayUserQuizzes.length,
+                    );
+                  }
+                }
               }
-              const statRes = await Promise.allSettled(statReads);
-              const primarySt =
-                statRes[0]?.status === "fulfilled" && statRes[0].value.exists()
-                  ? statRes[0].value.data()
-                  : {};
-              const quizSt =
-                statRes[1]?.status === "fulfilled" && statRes[1].value.exists()
-                  ? statRes[1].value.data()
-                  : {};
-              const ent = globalMap.get(uid);
-              if (ent) {
-                const maxStatPts = Math.max(
-                  parseInt(primarySt.totalPoints, 10) || 0,
-                  parseInt(quizSt.totalPoints, 10) || 0,
-                );
+            }
+
+            const activeUid = userId || authAppState.userId;
+            const now = Date.now();
+            const uncachedUids = [];
+
+            globalMap.forEach((ent, uid) => {
+              if (uid === activeUid) return;
+              const cachedStat = leaderboardStatsCache.get(uid);
+              if (
+                !force &&
+                cachedStat &&
+                now - cachedStat.ts < STATS_CACHE_TTL_MS
+              ) {
                 ent.totalPoints = Math.max(
                   ent.totalPoints,
-                  maxStatPts,
+                  cachedStat.pts,
                   ent.totalGlobalScore,
                 );
                 ent.level = Math.max(
-                  parseInt(primarySt.level, 10) || 1,
-                  parseInt(quizSt.level, 10) || 1,
+                  ent.level,
+                  cachedStat.lvl,
                   computeLevelFromPoints(ent.totalPoints),
                 );
+              } else {
+                uncachedUids.push(uid);
               }
-            }),
-          );
+            });
 
-          const globalLb = Array.from(globalMap.values()).sort(
-            (a, b) =>
-              b.totalPoints - a.totalPoints ||
-              b.totalGlobalScore - a.totalGlobalScore,
-          );
-          const dailyLb = Array.from(dailyMap.values()).sort(
-            (a, b) =>
-              b.totalDailyScore - a.totalDailyScore ||
-              b.quizCount - a.quizCount,
-          );
+            const publishLeaderboards = () => {
+              const globalLb = Array.from(globalMap.values()).sort(
+                (a, b) =>
+                  b.totalPoints - a.totalPoints ||
+                  b.totalGlobalScore - a.totalGlobalScore,
+              );
+              const dailyLb = Array.from(dailyMap.values()).sort(
+                (a, b) =>
+                  b.totalDailyScore - a.totalDailyScore ||
+                  b.quizCount - a.quizCount,
+              );
 
-          dashboardState.globalLeaderboard = globalLb;
-          dashboardState.dailyLeaderboardData = dailyLb;
+              dashboardState.globalLeaderboard = globalLb;
+              dashboardState.dailyLeaderboardData = dailyLb;
 
-          const activeUid = userId || authAppState.userId;
-          const gIdx = activeUid
-            ? globalLb.findIndex((e) => e.userId === activeUid)
-            : -1;
-          const dIdx = activeUid
-            ? dailyLb.findIndex((e) => e.userId === activeUid)
-            : -1;
-          dashboardState.userGlobalRank = gIdx >= 0 ? gIdx + 1 : null;
-          dashboardState.dailyLeaderboardRank = dIdx >= 0 ? dIdx + 1 : null;
-        } catch (e) {
-          console.error("Leaderboard load error:", e);
-        }
+              const gIdx = activeUid
+                ? globalLb.findIndex((e) => e.userId === activeUid)
+                : -1;
+              const dIdx = activeUid
+                ? dailyLb.findIndex((e) => e.userId === activeUid)
+                : -1;
+              dashboardState.userGlobalRank = gIdx >= 0 ? gIdx + 1 : null;
+              dashboardState.dailyLeaderboardRank = dIdx >= 0 ? dIdx + 1 : null;
+
+              if (activeUid) saveDashboardCache(activeUid);
+              if (dashboardState.currentView === "dashboard") {
+                updateStandingsDomInPlace();
+              } else if (
+                dashboardState.currentView === "globalLeaderboard" ||
+                dashboardState.currentView === "dailyLeaderboard"
+              ) {
+                scheduleRender();
+              }
+            };
+
+            publishLeaderboards();
+
+            if (uncachedUids.length > 0) {
+              uncachedUids.sort(
+                (a, b) =>
+                  (globalMap.get(b)?.totalGlobalScore || 0) -
+                  (globalMap.get(a)?.totalGlobalScore || 0),
+              );
+              const maxToFetch =
+                dashboardState.currentView === "globalLeaderboard"
+                  ? uncachedUids.length
+                  : Math.min(40, uncachedUids.length);
+              leaderboardFullyEnriched = maxToFetch >= uncachedUids.length;
+              const batchSize = 30;
+
+              for (let i = 0; i < maxToFetch; i += batchSize) {
+                const chunk = uncachedUids.slice(i, i + batchSize);
+                await Promise.allSettled(
+                  chunk.map(async (uid) => {
+                    const statReads = [
+                      getDoc(
+                        doc(
+                          authAppState.db,
+                          `artifacts/${APP_ID}/users/${uid}/gameStats/summary`,
+                        ),
+                      ),
+                    ];
+                    if (QUIZ_APP_ID !== APP_ID) {
+                      statReads.push(
+                        getDoc(
+                          doc(
+                            authAppState.db,
+                            `artifacts/${QUIZ_APP_ID}/users/${uid}/gameStats/summary`,
+                          ),
+                        ),
+                      );
+                    }
+                    const statRes = await Promise.allSettled(statReads);
+                    const primarySt =
+                      statRes[0]?.status === "fulfilled" &&
+                      statRes[0].value.exists()
+                        ? statRes[0].value.data()
+                        : {};
+                    const quizSt =
+                      statRes[1]?.status === "fulfilled" &&
+                      statRes[1].value.exists()
+                        ? statRes[1].value.data()
+                        : {};
+                    const ent = globalMap.get(uid);
+                    if (ent) {
+                      const maxStatPts = Math.max(
+                        parseInt(primarySt.totalPoints, 10) || 0,
+                        parseInt(quizSt.totalPoints, 10) || 0,
+                      );
+                      const maxLvl = Math.max(
+                        parseInt(primarySt.level, 10) || 1,
+                        parseInt(quizSt.level, 10) || 1,
+                      );
+                      leaderboardStatsCache.set(uid, {
+                        ts: Date.now(),
+                        pts: maxStatPts,
+                        lvl: maxLvl,
+                      });
+                      ent.totalPoints = Math.max(
+                        ent.totalPoints,
+                        maxStatPts,
+                        ent.totalGlobalScore,
+                      );
+                      ent.level = Math.max(
+                        maxLvl,
+                        computeLevelFromPoints(ent.totalPoints),
+                      );
+                    }
+                  }),
+                );
+              }
+              publishLeaderboards();
+            } else {
+              leaderboardFullyEnriched = true;
+            }
+
+            lastLeaderboardFetchMs = Date.now();
+          } catch (e) {
+            console.error("Leaderboard load error:", e);
+          } finally {
+            inFlightLeaderboardPromise = null;
+          }
+        };
+
+        inFlightLeaderboardPromise = run();
+        return inFlightLeaderboardPromise;
       }
-      async function fetchDailyLeaderboardData(userId) {
-        await fetchLeaderboardsData(userId);
+      async function fetchDailyLeaderboardData(userId, force = false) {
+        await fetchLeaderboardsData(userId, force);
       }
-      async function fetchGlobalLeaderboard() {
-        await fetchLeaderboardsData(dashboardState.userId);
+      async function fetchGlobalLeaderboard(force = false) {
+        await fetchLeaderboardsData(dashboardState.userId, force);
       }
 
       function processDashboardData() {
@@ -2233,6 +2593,13 @@
           document.getElementById(
             "sign-out-dropdown-btn",
           ).onclick = async () => {
+            try {
+              if (dashboardState.userId) {
+                localStorage.removeItem(
+                  DASH_CACHE_PREFIX + dashboardState.userId,
+                );
+              }
+            } catch (e) {}
             await signOutUser();
           };
         } else {
@@ -2420,7 +2787,21 @@
       }
 
       function renderCharts() {
-        if (typeof Chart === "undefined") return;
+        if (typeof Chart === "undefined") {
+          const chartScript = document.getElementById("chartjs-script");
+          if (chartScript && !chartScript.dataset.hooked) {
+            chartScript.dataset.hooked = "1";
+            chartScript.addEventListener("load", () => {
+              if (
+                dashboardState.currentView === "dashboard" ||
+                dashboardState.currentView === "progressTracking"
+              ) {
+                renderCharts();
+              }
+            });
+          }
+          return;
+        }
         const {
           categoryPerformance,
           scoreTrend,
@@ -3069,8 +3450,8 @@
                   </div>
                 </div>
 
-                <div class="grid grid-cols-3 gap-2.5 text-center">
-                  <div class="lux-subtile p-3"><div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Today XP</div><div class="text-base font-extrabold text-slate-900 mt-0.5 tabular-nums">${
+               <div class="grid grid-cols-3 gap-2.5 text-center">
+                  <div class="lux-subtile p-3"><div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Today XP</div><div id="dash-today-xp-val" class="text-base font-extrabold text-slate-900 mt-0.5 tabular-nums">${
                     daily.todayPoints
                   }</div></div>
                   <div class="lux-subtile p-3"><div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Study Time</div><div class="text-base font-extrabold text-slate-900 mt-0.5 tabular-nums">${formatTime(
@@ -3174,10 +3555,10 @@
                     <h3 class="text-base font-extrabold text-slate-900 tracking-tight">Standings</h3>
                     <button type="button" data-dash-nav="moduleResults" class="text-xs font-bold text-indigo-600 hover:underline cursor-pointer">My Results →</button>
                   </div>
-                  <div class="grid grid-cols-2 gap-2.5">
+                <div class="grid grid-cols-2 gap-2.5">
                     <button type="button" data-dash-nav="globalLeaderboard" class="lux-subtile p-3.5 hover:border-indigo-200 hover:bg-indigo-50/40 text-left transition-all cursor-pointer">
                       <span class="inline-block px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 ring-1 ring-indigo-600/15 text-[10px] font-bold mb-1.5">Global Rank</span>
-                      <div class="text-xl font-extrabold text-slate-900 tabular-nums">${
+                      <div id="dash-global-rank-val" class="text-xl font-extrabold text-slate-900 tabular-nums">${
                         dashboardState.userGlobalRank
                           ? `#${dashboardState.userGlobalRank}`
                           : "Unranked"
@@ -3186,12 +3567,12 @@
                     </button>
                     <button type="button" data-dash-nav="dailyLeaderboard" class="lux-subtile p-3.5 hover:border-emerald-200 hover:bg-emerald-50/40 text-left transition-all cursor-pointer">
                       <span class="inline-block px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/15 text-[10px] font-bold mb-1.5">Daily Rank</span>
-                      <div class="text-xl font-extrabold text-slate-900 tabular-nums">${
+                      <div id="dash-daily-rank-val" class="text-xl font-extrabold text-slate-900 tabular-nums">${
                         dashboardState.dailyLeaderboardRank
                           ? `#${dashboardState.dailyLeaderboardRank}`
                           : "No Rank"
                       }</div>
-                      <div class="text-[11px] text-slate-500 mt-0.5">${
+                      <div id="dash-daily-pts-val" class="text-[11px] text-slate-500 mt-0.5">${
                         daily.todayPoints
                       } pts today</div>
                     </button>
@@ -4299,14 +4680,14 @@
         document
           .getElementById("refresh-daily-lb-btn")
           ?.addEventListener("click", async () => {
-            await fetchDailyLeaderboardData(dashboardState.userId);
+            await fetchDailyLeaderboardData(dashboardState.userId, true);
             showToast("Daily leaderboard refreshed!", "success");
             renderApp();
           });
         document
           .getElementById("refresh-global-lb-btn")
           ?.addEventListener("click", async () => {
-            await fetchGlobalLeaderboard();
+            await fetchGlobalLeaderboard(true);
             showToast("Global leaderboard refreshed!", "success");
             renderApp();
           });
@@ -4393,6 +4774,7 @@
             break;
         }
         setupGlobalEventListeners();
+        lastRenderedSignature = computeRenderDataSignature();
       }
 
       function setupFirestoreListeners() {
@@ -4407,19 +4789,28 @@
             `artifacts/${APP_ID}/users/${dashboardState.userId}/userProfile/profile`,
           ),
           (snap) => {
-            if (snap.exists()) {
-              dashboardState.userProfile = { ...snap.data() };
-              scheduleRender();
-            }
+            if (!snap.exists()) return;
+            const data = snap.data();
+            const prev = dashboardState.userProfile || {};
+            const changed =
+              (data.name || "") !== (prev.name || "") ||
+              (data.bandGoal || "") !== (prev.bandGoal || "") ||
+              (data.dailyGoal || 2) !== (prev.dailyGoal || 2);
+            dashboardState.userProfile = { ...data };
+            saveDashboardCache(dashboardState.userId);
+            if (changed) scheduleRender();
           },
           (e) => console.error("Profile listener:", e),
         );
 
-        const refreshStats = () => {
-          if (dashboardState.isLoading) return;
-          fetchUserGameStats(dashboardState.userId).then(() =>
-            scheduleRender(),
+        const applyMergedStatsFromListener = () => {
+          dashboardState.userGameStats = mergeUserGameStats(
+            latestPrimaryStats,
+            latestQuizStats,
           );
+          if (computeRenderDataSignature() === lastRenderedSignature) return;
+          saveDashboardCache(dashboardState.userId);
+          scheduleRender();
         };
 
         const uStats = onSnapshot(
@@ -4427,25 +4818,22 @@
             authAppState.db,
             `artifacts/${APP_ID}/users/${dashboardState.userId}/gameStats/summary`,
           ),
-          refreshStats,
+          (snap) => {
+            if (dashboardState.isLoading) return;
+            latestPrimaryStats = snap.exists() ? snap.data() : {};
+            applyMergedStatsFromListener();
+          },
           (e) => console.error("Stats listener:", e),
         );
 
-        const refreshQuizzes = async () => {
-          if (dashboardState.isLoading) return;
-          await fetchQuizResults(dashboardState.userId);
+        const applyMergedQuizzesFromListener = () => {
+          applyQuizResultsFromMaps();
+          if (computeRenderDataSignature() === lastRenderedSignature) return;
           processDashboardData();
-          if (
-            !dashboardState.userSelectedDashboardTab &&
-            dashboardState.mockTestResults.length === 0 &&
-            dashboardState.writingResults.length === 0 &&
-            dashboardState.speakingResults.length === 0 &&
-            dashboardState.quizResults.length > 0
-          ) {
-            dashboardState.activeDashboardTab = "quiz";
-          }
-          await fetchLeaderboardsData(dashboardState.userId);
+          syncDefaultDashboardTab();
+          saveDashboardCache(dashboardState.userId);
           scheduleRender();
+          fetchLeaderboardsData(dashboardState.userId, true);
         };
 
         const uQuiz = onSnapshot(
@@ -4453,22 +4841,20 @@
             authAppState.db,
             `artifacts/${APP_ID}/users/${dashboardState.userId}/quizResults`,
           ),
-          refreshQuizzes,
-          (e) => console.error("Quiz listener:", e),
-        );
-
-        const uGlobalLb = onSnapshot(
-          collection(
-            authAppState.db,
-            `artifacts/${QUIZ_APP_ID}/public/data/quizGlobalResults`,
-          ),
-          () => {
+          (snap) => {
             if (dashboardState.isLoading) return;
-            fetchLeaderboardsData(dashboardState.userId).then(() =>
-              scheduleRender(),
-            );
+            if (
+              snap.metadata?.fromCache &&
+              snap.empty &&
+              dashboardState.quizResults.length > 0
+            )
+              return;
+            const pMap = new Map();
+            snap.docs.forEach((d) => pMap.set(d.id, { id: d.id, ...d.data() }));
+            latestPrimaryQuizMap = pMap;
+            applyMergedQuizzesFromListener();
           },
-          (e) => console.error("Leaderboard listener:", e),
+          (e) => console.error("Quiz listener:", e),
         );
 
         if (QUIZ_APP_ID !== APP_ID) {
@@ -4477,7 +4863,11 @@
               authAppState.db,
               `artifacts/${QUIZ_APP_ID}/users/${dashboardState.userId}/gameStats/summary`,
             ),
-            refreshStats,
+            (snap) => {
+              if (dashboardState.isLoading) return;
+              latestQuizStats = snap.exists() ? snap.data() : {};
+              applyMergedStatsFromListener();
+            },
             (e) => console.error("Quiz stats listener:", e),
           );
           const uQuizLegacy = onSnapshot(
@@ -4485,27 +4875,24 @@
               authAppState.db,
               `artifacts/${QUIZ_APP_ID}/users/${dashboardState.userId}/quizResults`,
             ),
-            refreshQuizzes,
+            (snap) => {
+              if (dashboardState.isLoading) return;
+              if (
+                snap.metadata?.fromCache &&
+                snap.empty &&
+                dashboardState.quizResults.length > 0
+              )
+                return;
+              const lMap = new Map();
+              snap.docs.forEach((d) =>
+                lMap.set(d.id, { id: d.id, ...d.data() }),
+              );
+              latestLegacyQuizMap = lMap;
+              applyMergedQuizzesFromListener();
+            },
             (e) => console.error("Quiz legacy listener:", e),
           );
-          const uPrimaryLb = onSnapshot(
-            collection(
-              authAppState.db,
-              `artifacts/${APP_ID}/public/data/quizGlobalResults`,
-            ),
-            () => {
-              if (dashboardState.isLoading) return;
-              fetchLeaderboardsData(dashboardState.userId).then(() =>
-                scheduleRender(),
-              );
-            },
-            (e) => console.error("Primary leaderboard listener:", e),
-          );
-          dashboardState.unsubscribeAll.push(
-            uQuizLegacyStats,
-            uQuizLegacy,
-            uPrimaryLb,
-          );
+          dashboardState.unsubscribeAll.push(uQuizLegacyStats, uQuizLegacy);
         }
 
         const uMock = onSnapshot(
@@ -4514,6 +4901,12 @@
             `artifacts/${APP_ID}/users/${dashboardState.userId}/mockTestResults`,
           ),
           (snap) => {
+            if (
+              snap.metadata?.fromCache &&
+              snap.empty &&
+              dashboardState.mockTestResults.length > 0
+            )
+              return;
             const arr = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
             arr.sort(
               (a, b) =>
@@ -4527,7 +4920,10 @@
             dashboardState.listeningResults = arr.filter(
               (r) => r.moduleId === "listening",
             );
+            if (computeRenderDataSignature() === lastRenderedSignature) return;
             processMockTestData();
+            syncDefaultDashboardTab();
+            saveDashboardCache(dashboardState.userId);
             scheduleRender();
           },
           (e) => console.error("Mock listener:", e),
@@ -4542,6 +4938,12 @@
             where("userId", "==", dashboardState.userId),
           ),
           (snap) => {
+            if (
+              snap.metadata?.fromCache &&
+              snap.empty &&
+              dashboardState.writingResults.length > 0
+            )
+              return;
             const arr = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
             arr.sort(
               (a, b) =>
@@ -4549,7 +4951,10 @@
                 dashSafeMillis(a.submittedAt || a.timestamp || a.createdAt),
             );
             dashboardState.writingResults = arr;
+            if (computeRenderDataSignature() === lastRenderedSignature) return;
             processMockTestData();
+            syncDefaultDashboardTab();
+            saveDashboardCache(dashboardState.userId);
             scheduleRender();
           },
           (e) => console.error("Writing listener:", e),
@@ -4564,6 +4969,12 @@
             where("userId", "==", dashboardState.userId),
           ),
           (snap) => {
+            if (
+              snap.metadata?.fromCache &&
+              snap.empty &&
+              dashboardState.speakingResults.length > 0
+            )
+              return;
             const arr = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
             arr.sort(
               (a, b) =>
@@ -4571,7 +4982,10 @@
                 dashSafeMillis(a.submittedAt || a.timestamp || a.createdAt),
             );
             dashboardState.speakingResults = arr;
+            if (computeRenderDataSignature() === lastRenderedSignature) return;
             processMockTestData();
+            syncDefaultDashboardTab();
+            saveDashboardCache(dashboardState.userId);
             scheduleRender();
           },
           (e) => console.error("Speaking listener:", e),
@@ -4581,14 +4995,13 @@
           uProf,
           uStats,
           uQuiz,
-          uGlobalLb,
           uMock,
           uWrite,
           uSpeak,
         );
       }
 
-      window.onload = async function () {
+      async function startDashboard() {
         bindStaticEventListenersOnce();
         dashboardState.isLoading = true;
         renderApp();
@@ -4596,8 +5009,24 @@
         try {
           await initFirebaseAuth(async (user) => {
             try {
+              latestPrimaryStats = {};
+              latestQuizStats = {};
+              latestPrimaryQuizMap = new Map();
+              latestLegacyQuizMap = new Map();
+              lastRenderedSignature = "";
+              lastLeaderboardFetchMs = 0;
+              leaderboardFullyEnriched = false;
+              inFlightLeaderboardPromise = null;
+
               if (user) {
                 dashboardState.userId = user.uid;
+
+                const hydrated = hydrateDashboardFromCache(user.uid);
+                if (hydrated) {
+                  dashboardState.isLoading = false;
+                  renderApp();
+                }
+
                 const userProfileRef = doc(
                   authAppState.db,
                   `artifacts/${APP_ID}/users/${user.uid}/userProfile/profile`,
@@ -4636,16 +5065,19 @@
 
                 processDashboardData();
                 processMockTestData();
-                if (
-                  !dashboardState.userSelectedDashboardTab &&
-                  dashboardState.mockTestResults.length === 0 &&
-                  dashboardState.writingResults.length === 0 &&
-                  dashboardState.speakingResults.length === 0 &&
-                  dashboardState.quizResults.length > 0
-                ) {
-                  dashboardState.activeDashboardTab = "quiz";
+                syncDefaultDashboardTab();
+
+                const freshSignature = computeRenderDataSignature();
+                const changedSinceCache =
+                  freshSignature !== lastRenderedSignature;
+
+                dashboardState.isLoading = false;
+                if (!hydrated || changedSinceCache) {
+                  renderApp();
                 }
-                await fetchLeaderboardsData(user.uid);
+                saveDashboardCache(user.uid);
+
+                fetchLeaderboardsData(user.uid);
               } else {
                 dashboardState.userId = null;
                 dashboardState.userProfile = null;
@@ -4668,14 +5100,16 @@
                 dashboardState.dailyLeaderboardData = [];
                 dashboardState.dailyLeaderboardRank = null;
                 dashboardState.globalLeaderboard = [];
+                dashboardState.userGlobalRank = null;
                 processDashboardData();
                 processMockTestData();
+                dashboardState.isLoading = false;
+                renderApp();
               }
 
               setupFirestoreListeners();
             } catch (err) {
               console.error("Dashboard load error:", err);
-            } finally {
               dashboardState.isLoading = false;
               renderApp();
             }
@@ -4686,7 +5120,9 @@
           dashboardState.isLoading = false;
           renderApp();
         }
-      };
+      }
+
+      startDashboard();
     </script>
   </body>
 </html>
